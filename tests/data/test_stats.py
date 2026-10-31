@@ -35,8 +35,8 @@ def test_doc_frequency_counts_documents_not_occurrences():
 
 def test_edge_terms_use_word_boundaries_and_flag_directions_only():
     rows = {r["term"]: r for r in edge_term_counts(make_sample(), ["egg", "soy sauce", "butter"])}
-    assert rows["egg"]["in_ingredients"] == 0  # eggplant to nie jajko
-    assert rows["butter"]["in_ingredients"] == 0  # butternut to nie masło
+    assert rows["egg"]["in_ingredients"] == 0  # eggplant is not egg
+    assert rows["butter"]["in_ingredients"] == 0  # butternut is not butter
     assert rows["soy sauce"]["directions_only"] == 1
 
 
@@ -56,5 +56,5 @@ def test_compute_stats_and_report():
     assert stats["distributions"]["ingredient_lines"]["max"] == 2.0
 
     md = render_markdown(stats)
-    assert "# RecipeNLG: statystyki próbki" in md
+    assert "# RecipeNLG: sample statistics" in md
     assert "| chicken | 2 | 66.7 |" in md

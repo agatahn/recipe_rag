@@ -1,19 +1,20 @@
-"""Statystyki próbki: rozkłady, jakość danych, kandydaci na składniki i tematy (sekcja 13 planu)."""
+"""Sample statistics: distributions, data quality, ingredient and topic candidates (plan section 13)."""
 
 from __future__ import annotations
 
 import re
 from collections import Counter
 from collections.abc import Iterable
+from itertools import pairwise
 
 import pandas as pd
 
-CHARS_PER_TOKEN = 4  # zgrubny szacunek dla angielskiego; prawdziwe liczby dopiero z tokenizera
+CHARS_PER_TOKEN = 4  # rough estimate for English; real numbers only come from a tokenizer
 BGE_MAX_TOKENS = 512
 PERCENTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
 TOP_K = 100
 
-# przypadki brzegowe słownika z sekcji 4 planu + sos sojowy z sekcji 6 (luki ekstrakcji)
+# dictionary edge cases from plan section 4 + soy sauce from section 6 (extraction gaps)
 EDGE_TERMS = (
     "soy sauce",
     "flour",
@@ -35,7 +36,7 @@ WORD_RE = re.compile(r"[a-z]+")
 
 
 def build_text(title: str, ingredients: list[str], directions: list[str]) -> str:
-    """Tekst przepisu tak, jak zobaczy go embedding (kolumna `text` w schemacie)."""
+    """Recipe text as the embedding model will see it (the `text` column in the schema)."""
     return "\n".join([title, *ingredients, *directions])
 
 
@@ -50,14 +51,14 @@ def describe(values: pd.Series) -> dict[str, float]:
 
 
 def doc_frequency(items_per_doc: Iterable[Iterable[str]], top_k: int = TOP_K) -> list[tuple[str, int]]:
-    """W ilu dokumentach występuje element (nie ile razy łącznie)."""
+    """Number of documents each item appears in (not total occurrences)."""
     counter = Counter(item for items in items_per_doc for item in set(items))
     return counter.most_common(top_k)
 
 
 def title_ngrams(title: str) -> tuple[list[str], list[str]]:
     words = [w for w in WORD_RE.findall(title.lower()) if w not in TITLE_STOPWORDS and len(w) > 1]
-    bigrams = [f"{a} {b}" for a, b in zip(words, words[1:])]
+    bigrams = [f"{a} {b}" for a, b in pairwise(words)]
     return words, bigrams
 
 
@@ -66,7 +67,7 @@ def _term_pattern(term: str) -> re.Pattern[str]:
 
 
 def edge_term_counts(sample: pd.DataFrame, terms: Iterable[str] = EDGE_TERMS) -> list[dict[str, object]]:
-    """Ile przepisów ma termin w składnikach, w krokach, tylko w krokach, w NER."""
+    """Recipes containing each term in ingredients, in directions, only in directions, in NER."""
     ingr_text = sample["ingredients"].map("\n".join)
     dir_text = sample["directions"].map("\n".join)
     ner_text = sample["NER"].map("\n".join)
@@ -104,20 +105,27 @@ def _domain_table(full_counts: dict[str, int], sample: pd.DataFrame) -> list[dic
 
 def _quality(sample: pd.DataFrame) -> dict[str, int]:
     norm_title = sample["title"].str.strip().str.lower()
-    ingr_key = sample["ingredients"].map(lambda xs: "\n".join(xs).lower())
+    ingr_key = sample["ingredients"].map("\n".join).str.lower()
     return {
         "empty_title": int((norm_title == "").sum()),
         "empty_ingredients": int((sample["ingredients"].map(len) == 0).sum()),
         "empty_directions": int((sample["directions"].map(len) == 0).sum()),
         "empty_ner": int((sample["NER"].map(len) == 0).sum()),
         "duplicate_titles": int(norm_title.duplicated().sum()),
-        "duplicate_title_and_ingredients": int(pd.DataFrame({"t": norm_title, "i": ingr_key}).duplicated().sum()),
+        "duplicate_title_and_ingredients": int(
+            pd.DataFrame({"t": norm_title, "i": ingr_key}).duplicated().sum()
+        ),
         "unique_titles": int(norm_title.nunique()),
     }
 
 
-def compute_stats(sample: pd.DataFrame, full_domain_counts: dict[str, int], full_size: int, seed: int) -> dict:
-    texts = [build_text(t, i, d) for t, i, d in zip(sample["title"], sample["ingredients"], sample["directions"])]
+def compute_stats(
+    sample: pd.DataFrame, full_domain_counts: dict[str, int], full_size: int, seed: int
+) -> dict:
+    texts = [
+        build_text(t, i, d)
+        for t, i, d in zip(sample["title"], sample["ingredients"], sample["directions"], strict=True)
+    ]
     chars = pd.Series([len(t) for t in texts])
     tokens = chars / CHARS_PER_TOKEN
     ngrams = [title_ngrams(t) for t in sample["title"]]
@@ -142,11 +150,11 @@ def compute_stats(sample: pd.DataFrame, full_domain_counts: dict[str, int], full
             "total_tokens_est": int(tokens.sum()),
             "over_bge_limit": int((tokens > BGE_MAX_TOKENS).sum()),
             "over_bge_limit_pct": round(100 * float((tokens > BGE_MAX_TOKENS).mean()), 2),
-            "note": f"tokeny szacowane jako znaki/{CHARS_PER_TOKEN}",
+            "note": f"tokens estimated as chars/{CHARS_PER_TOKEN}",
         },
         "quality": _quality(sample),
         "edge_terms": edge_term_counts(sample),
-        "top_ner": doc_frequency(sample["NER"].map(lambda xs: [x.strip().lower() for x in xs])),
+        "top_ner": doc_frequency([x.strip().lower() for x in xs] for xs in sample["NER"]),
         "top_title_words": doc_frequency(w for w, _ in ngrams),
         "top_title_bigrams": doc_frequency(b for _, b in ngrams),
     }

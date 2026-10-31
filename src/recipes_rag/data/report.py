@@ -1,4 +1,4 @@
-"""Raport Markdown ze słownika statystyk (compute_stats)."""
+"""Markdown report from the statistics dict (compute_stats)."""
 
 from __future__ import annotations
 
@@ -23,12 +23,14 @@ def _fmt(n: float) -> str:
 
 def _distribution_table(distributions: dict[str, dict[str, float]]) -> str:
     keys = list(next(iter(distributions.values())))
-    return _table(["miara", *keys], [[name, *(_fmt(d[k]) for k in keys)] for name, d in distributions.items()])
+    return _table(
+        ["measure", *keys], [[name, *(_fmt(d[k]) for k in keys)] for name, d in distributions.items()]
+    )
 
 
 def _ranking(pairs: Sequence[tuple[str, int]], sample_size: int, limit: int = TOP_ROWS) -> str:
     return _table(
-        ["#", "element", "przepisy", "%"],
+        ["#", "item", "recipes", "%"],
         [[i + 1, name, _fmt(c), f"{100 * c / sample_size:.1f}"] for i, (name, c) in enumerate(pairs[:limit])],
     )
 
@@ -41,48 +43,63 @@ def render_markdown(stats: dict) -> str:
     max_share_diff = max(abs(d["full_pct"] - d["sample_pct"]) for d in domains)
 
     sections = [
-        "# RecipeNLG: statystyki próbki",
+        "# RecipeNLG: sample statistics",
         _table(
-            ["", "wartość"],
+            ["", "value"],
             [
-                ["przepisy w pełnym zbiorze", _fmt(ov["full_size"])],
-                ["przepisy w próbce", _fmt(n)],
+                ["recipes in full dataset", _fmt(ov["full_size"])],
+                ["recipes in sample", _fmt(n)],
                 ["seed", ov["seed"]],
-                ["domeny (pełny / próbka)", f"{ov['domains_full']} / {ov['domains_sample']}"],
-                ["maks. różnica udziału domeny (pp)", f"{max_share_diff:.3f}"],
+                ["domains (full / sample)", f"{ov['domains_full']} / {ov['domains_sample']}"],
+                ["max domain share difference (pp)", f"{max_share_diff:.3f}"],
             ],
         ),
-        f"## Domeny (top {TOP_DOMAINS})",
+        f"## Domains (top {TOP_DOMAINS})",
         _table(
-            ["domena", "pełny", "% pełny", "próbka", "% próbka"],
-            [[d["domain"], _fmt(d["full"]), d["full_pct"], _fmt(d["sample"]), d["sample_pct"]] for d in domains[:TOP_DOMAINS]],
-        ),
-        "## Kolumna `source`",
-        _table(["source", "przepisy"], [[k, _fmt(v)] for k, v in stats["source"].items()]),
-        "## Rozkłady na przepis",
-        _distribution_table(stats["distributions"]),
-        "## Embeddingi",
-        _table(
-            ["", "wartość"],
+            ["domain", "full", "% full", "sample", "% sample"],
             [
-                ["tokeny łącznie (szacunek)", _fmt(emb["total_tokens_est"])],
-                ["przepisy > 512 tokenów (obcięcie bge)", f"{_fmt(emb['over_bge_limit'])} ({emb['over_bge_limit_pct']}%)"],
+                [d["domain"], _fmt(d["full"]), d["full_pct"], _fmt(d["sample"]), d["sample_pct"]]
+                for d in domains[:TOP_DOMAINS]
+            ],
+        ),
+        "## `source` column",
+        _table(["source", "recipes"], [[k, _fmt(v)] for k, v in stats["source"].items()]),
+        "## Per-recipe distributions",
+        _distribution_table(stats["distributions"]),
+        "## Embeddings",
+        _table(
+            ["", "value"],
+            [
+                ["total tokens (estimate)", _fmt(emb["total_tokens_est"])],
+                [
+                    "recipes > 512 tokens (bge truncation)",
+                    f"{_fmt(emb['over_bge_limit'])} ({emb['over_bge_limit_pct']}%)",
+                ],
             ],
         ),
         f"_{emb['note']}_",
-        "## Jakość danych",
-        _table(["", "przepisy"], [[k, _fmt(v)] for k, v in stats["quality"].items()]),
-        "## Przypadki brzegowe słownika",
-        "`directions_only`: termin w krokach, ale nie w składnikach (luka ekstrakcji ze składników).",
+        "## Data quality",
+        _table(["", "recipes"], [[k, _fmt(v)] for k, v in stats["quality"].items()]),
+        "## Dictionary edge cases",
+        "`directions_only`: term appears in directions but not in ingredients (ingredient extraction gap).",
         _table(
-            ["termin", "składniki", "kroki", "tylko kroki", "NER"],
-            [[r["term"], _fmt(r["in_ingredients"]), _fmt(r["in_directions"]), _fmt(r["directions_only"]), _fmt(r["in_ner"])] for r in stats["edge_terms"]],
+            ["term", "ingredients", "directions", "directions only", "NER"],
+            [
+                [
+                    r["term"],
+                    _fmt(r["in_ingredients"]),
+                    _fmt(r["in_directions"]),
+                    _fmt(r["directions_only"]),
+                    _fmt(r["in_ner"]),
+                ]
+                for r in stats["edge_terms"]
+            ],
         ),
-        "## Najczęstsze składniki w `NER` (kandydaci na ok. 30 składników)",
+        "## Most common `NER` ingredients (candidates for the ~30 ingredients)",
         _ranking(stats["top_ner"], n),
-        "## Najczęstsze słowa w tytułach (kandydaci na ok. 40 tematów)",
+        "## Most common title words (candidates for the ~40 topics)",
         _ranking(stats["top_title_words"], n),
-        "## Najczęstsze bigramy w tytułach",
+        "## Most common title bigrams",
         _ranking(stats["top_title_bigrams"], n, limit=40),
     ]
     return "\n\n".join(sections) + "\n"

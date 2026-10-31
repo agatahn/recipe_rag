@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from recipes_rag.data.sampling import allocate, build_sample, extract_domain, parse_list
+from recipes_rag.errors import DatasetFormatError
 
 
 @pytest.mark.parametrize(
@@ -45,7 +46,7 @@ def test_parse_list_handles_json_python_and_garbage():
 
 
 def write_recipenlg_csv(path: Path, domain_sizes: dict[str, int]) -> Path:
-    """CSV w układzie RecipeNLG: pierwsza kolumna to nienazwany indeks, listy jako JSON."""
+    """CSV in RecipeNLG layout: first column is an unnamed index, lists stored as JSON."""
     rows = []
     for domain, size in domain_sizes.items():
         for _ in range(size):
@@ -66,7 +67,9 @@ def write_recipenlg_csv(path: Path, domain_sizes: dict[str, int]) -> Path:
 
 
 def test_build_sample_is_stratified_and_reproducible(tmp_path):
-    csv_path = write_recipenlg_csv(tmp_path / "full_dataset.csv", {"big.com": 600, "mid.com": 300, "small.com": 100})
+    csv_path = write_recipenlg_csv(
+        tmp_path / "full_dataset.csv", {"big.com": 600, "mid.com": 300, "small.com": 100}
+    )
 
     first = build_sample(csv_path, n=100, seed=7)
     second = build_sample(csv_path, n=100, seed=7)
@@ -86,5 +89,5 @@ def test_build_sample_is_stratified_and_reproducible(tmp_path):
 def test_build_sample_rejects_csv_without_required_columns(tmp_path):
     csv_path = tmp_path / "bad.csv"
     pd.DataFrame({"title": ["x"]}).to_csv(csv_path, index=False)
-    with pytest.raises(ValueError, match="brakuje kolumn"):
+    with pytest.raises(DatasetFormatError, match="missing columns"):
         build_sample(csv_path, n=1, seed=0)

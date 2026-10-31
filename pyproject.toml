@@ -1,7 +1,7 @@
 [project]
 name = "recipes-rag"
 version = "0.1.0"
-description = "RAG nad przepisami z twardymi ograniczeniami: V0 vs V1 vs V2"
+description = "Recipe RAG with hard constraints: V0 vs V1 vs V2"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "kagglehub>=1.0.3",
@@ -24,7 +24,46 @@ packages = ["src/recipes_rag"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # isort
+    "UP",      # pyupgrade
+    "B",       # bugbear
+    "SIM",     # simplify
+    "C4",      # comprehensions
+    "PTH",     # pathlib over os.path
+    "RET",     # return statements
+    "PT",      # pytest style
+    "LOG",     # logging
+    "G",       # logging format (lazy %s, no f-strings)
+    "T20",     # no print
+    "RUF",     # ruff-specific
+]
+ignore = [
+    "SIM905",  # "a b c".split() reads better than a long list literal
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["T20"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+
 [dependency-groups]
 dev = [
+    "pandas-stubs>=3.1.0.261029",
+    "pyright>=1.1.414",
     "pytest>=9.2.0",
+    "ruff>=0.17.3",
 ]
