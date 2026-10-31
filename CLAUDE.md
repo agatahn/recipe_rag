@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-RAG over recipes with hard constraints (diets, excluded/required ingredients). The goal is a public repo comparing three pipeline variants (V0 vector baseline, V1 hybrid with SQL filters + rerank, V2 LangGraph agent with a verifier) on the same corpus and query set. Full plan and design decisions: [docs/plan.md](docs/plan.md).
+RAG over recipes with hard constraints (diets, excluded/required ingredients). The goal is a public repo comparing two pipeline variants (V0 vector baseline, V1 hybrid with SQL filters + rerank, plus V1 control variants) on the same corpus and query set. A V2 agent is deferred (decision DP-008 in [docs/decisions.md](docs/decisions.md)). Full plan and design decisions: [docs/plan.md](docs/plan.md).
 
 ## Language
 
@@ -39,7 +39,8 @@ Planned packages (see plan, section 9): `dictionary/`, `core/`, `variants/`, `ev
 - The system sees only recipe text (title, ingredient lines, directions). The RecipeNLG `NER` column is **evaluation-only** and must never be used by system code (it lives in the `eval` schema).
 - System tags (`ingredient_terms`, `diets`) come from our own dictionary applied to raw ingredient lines.
 - Diet tags mean "no violating ingredient detected", not "guaranteed".
-- Shared logic lives in `core/`; the MCP server and variants are thin wrappers so V1 and V2 are compared fairly.
+- Shared logic lives in `core/`; the MCP server and variants are thin wrappers so variants are compared fairly.
+- Contradiction detection (e.g. vegan + required egg) is pure code over the dictionary in `core/`, runs after the parser and before search, and returns `status="refused"` without an LLM call.
 - Constraint filtering happens in SQL `WHERE`, before ranking, never in Python after ranking.
 - Evaluation queries are in English (the corpus is English).
 
@@ -57,7 +58,7 @@ Add a dependency together with the plan block that needs it, not ahead of time.
 - **External calls (Bedrock):** boto3 with explicit timeouts and `retries={"mode": "adaptive"}`; tenacity (exponential backoff + jitter) only for transient errors such as throttling and timeouts, never for validation errors. Use a bounded `ThreadPoolExecutor` for embedding throughput, not asyncio.
 - **MCP server:** official `mcp` SDK (FastMCP); tools are thin wrappers over `core/`.
 - **Logging:** stdlib `logging`, `log = logging.getLogger(__name__)` per module, configured only in entry points, lazy `%s` formatting, no `print`. Pipeline logs carry `run_id`, `query_id`, `variant`. LLM cost and latency go to the `llm_calls` table, not to logs.
-- **Errors:** custom hierarchy under a single `RecipesRagError` base; always `raise ... from exc` when wrapping; catch narrow exception types; handle errors at boundaries (CLI `main`, MCP tool, graph node) and let them propagate elsewhere. Every network call has a timeout. `status="refused"` is a valid domain result, not an exception.
+- **Errors:** custom hierarchy under a single `RecipesRagError` base; always `raise ... from exc` when wrapping; catch narrow exception types; handle errors at boundaries (CLI `main`, MCP tool) and let them propagate elsewhere. Every network call has a timeout. `status="refused"` is a valid domain result, not an exception.
 - **Data:** pandas; keep pandas-typed code passing pyright (prefer `.map("\n".join)` / plain iteration over lambdas that pyright cannot type).
 - **Tests:** pytest; dictionary edge cases (`eggplant` is not egg, `almond milk` is nuts but not dairy, see plan section 4) get unit tests from day one; hypothesis for dictionary invariants; integration tests run against real Postgres + pgvector via testcontainers and are marked `integration`; Bedrock is stubbed with botocore `Stubber`. Default `uv run pytest` stays fast and offline.
 - Lazy-import heavy or network-dependent libraries (e.g. `kagglehub`) so tests run offline.
