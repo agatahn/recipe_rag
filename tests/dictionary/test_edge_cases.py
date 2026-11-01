@@ -74,6 +74,8 @@ CASES: list[tuple[str, list[str], frozenset[Diet]]] = [
         ["chicken", "meat cut", "meat cut", "meat cut"],
         MEAT,
     ),
+    # A slash in a broken fraction is not an alternative ("l/2kg" is "1/2 kg" with a typo)
+    ("2 Tbsp. lemon juice l/2kg leg of lamb", ["lemon", "meat cut", "lamb"], MEAT),
     # Alternatives: violated only if every alternative violates
     ("1 cup milk or almond milk", ["milk", "almond milk"], NO_VIOLATION),
     ("1/2 cup butter or margarine", ["butter", "margarine"], DAIRY),

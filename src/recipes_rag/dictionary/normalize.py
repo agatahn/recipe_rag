@@ -27,7 +27,7 @@ _NUMBER = re.compile(r"\d+(?:[./]\d+)*")
 _FREE_QUALIFIER = re.compile(r"\b([a-z]+)[- ]free\b")
 _NON_DAIRY = re.compile(r"\bnon[- ]dairy\b")
 _PLANT_BASED = re.compile(r"\bplant[- ]based\b")
-_SLASH = re.compile(r"(?<=[a-z])\s*/\s*(?=[a-z])")
+_SLASH = re.compile(r"(?<=[a-z]{2})\s*/\s*(?=[a-z]{2})")
 _APOSTROPHE = re.compile(r"['’]")  # noqa: RUF001
 _TOKEN = re.compile(r"[^\W\d]+")
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
@@ -43,7 +43,8 @@ def normalize_line(text: str, *, keep_parentheticals: bool = False) -> tuple[str
     """Lowercase word tokens of an ingredient line or direction sentence.
 
     Drops parentheticals (unless kept), numbers, fractions and units; folds free-from qualifiers into
-    single tokens (`gluten-free` -> `gluten_free`); turns `/` between words into `or`.
+    single tokens (`gluten-free` -> `gluten_free`); turns `/` between words of two or more letters into `or`
+    (so a typo such as `l/2kg` is not an alternative).
     """
     s = text.lower()
     s = _UNICODE_FRACTION.sub(" ", s)
@@ -54,6 +55,7 @@ def normalize_line(text: str, *, keep_parentheticals: bool = False) -> tuple[str
         s = _PARENTHETICAL.sub(" ", s)
         s = s.replace("(", " ").replace(")", " ")
     s = _APOSTROPHE.sub("", s)
+    s = _SLASH.sub(" or ", s)
     s = _NUMBER.sub(" ", s)
     s = _NON_DAIRY.sub("non_dairy", s)
     s = _PLANT_BASED.sub("plant_based", s)

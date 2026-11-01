@@ -18,6 +18,8 @@ from recipes_rag.dictionary.normalize import is_header, normalize_line, plural_f
         ("1 cup dairy free milk", ("dairy_free", "milk")),
         ("egg-washed", ("egg", "washed")),
         ("milk/cream", ("milk", "or", "cream")),
+        ("l/2kg leg of lamb", ("leg", "of", "lamb")),
+        ("w/ cheese", ("w", "cheese")),
         ("1 cup confectioners' sugar", ("confectioners", "sugar")),
         ("1 jalapeño", ("jalapeno",)),
         ("3 large eggs", ("eggs",)),
