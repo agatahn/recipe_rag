@@ -20,21 +20,25 @@ uv run ruff format && uv run ruff check --fix   # format + lint
 uv run pyright                            # type check (standard mode)
 uv run prepare-data                       # block 1: download RecipeNLG, 50k sample, stats
 uv run prepare-data --csv path/full_dataset.csv
+uv run tag-recipes                        # block 2: ingredient_terms, all_terms, diets for the sample + coverage report
+uv run measure-directions                 # block 2: diet-violating ingredients mentioned only in the directions
 ```
 
-Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here.
+Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here and skips `.specify/` (Spec Kit's own scripts).
 
 Kaggle credentials go in `.env` (see `.env.example`).
 
 ## Layout
 
 - `src/recipes_rag/data/`: download, stratified sampling, stats; entry point `prepare.py`
+- `src/recipes_rag/dictionary/`: the ingredient dictionary (`data/ingredients.toml`, the only place for diet rules), loader, matcher, tagging, directions measurement; entry points `tag.py`, `measure_directions.py`
+- `src/recipes_rag/core/`: logic shared by variants and the MCP server; so far `contradictions.py` (`find_conflicts`)
 - `tests/` mirrors `src/recipes_rag/`
-- `data/` (gitignored): `raw/`, `sample/*.parquet`, `stats/`
+- `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/`, `labels/` (hand-labelled direction roles, local only)
 - `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block
 - `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills
 
-Planned packages (see plan, section 9): `dictionary/`, `core/`, `variants/`, `eval/`, `mcp_server.py`.
+Planned packages (see plan, section 9): `variants/`, `eval/`, `mcp_server.py`; `core/` grows with the pipeline.
 
 ## Constitution
 

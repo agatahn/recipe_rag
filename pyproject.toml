@@ -13,6 +13,8 @@ dependencies = [
 
 [project.scripts]
 prepare-data = "recipes_rag.data.prepare:main"
+tag-recipes = "recipes_rag.dictionary.tag:main"
+measure-directions = "recipes_rag.dictionary.measure_directions:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -28,6 +30,8 @@ testpaths = ["tests"]
 line-length = 110
 target-version = "py312"
 src = ["src", "tests"]
+# Spec Kit owns these scripts; they are not project code.
+extend-exclude = [".specify"]
 
 [tool.ruff.lint]
 select = [
@@ -62,6 +66,7 @@ typeCheckingMode = "standard"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.14",
     "pandas-stubs>=3.1.0.261029",
     "pyright>=1.1.414",
     "pytest>=9.2.0",

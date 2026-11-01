@@ -1,0 +1,1760 @@
+# Ingredient dictionary: the single place for ingredient vocabulary, groups, derived products and diet rules.
+# Format: specs/001-ingredient-dictionary-tags/contracts/dictionary-format.md
+#
+# - A diet tag means "no ingredient line was detected that must violate the diet" (DP-009), never "guaranteed".
+# - Violations are declared on the highest sensible group and inherited by members.
+# - Ambiguous ingredients (unstated variant) are assumed to be the violating variant (DP-009).
+# - Look-alikes (eggplant, cream of tartar, butternut squash) are neutral entries without ancestry.
+
+schema_version = 1
+
+# ---------------------------------------------------------------------------------------------------
+# Diet-deciding groups
+# ---------------------------------------------------------------------------------------------------
+
+[entries.meat]
+group = true
+violates = ["vegetarian", "vegan"]
+
+[entries.poultry]
+group = true
+parents = ["meat"]
+
+[entries.seafood]
+group = true
+violates = ["vegetarian", "vegan"]
+
+[entries.fish]
+group = true
+parents = ["seafood"]
+
+[entries.shellfish]
+group = true
+parents = ["seafood"]
+
+[entries.gelatin]
+violates = ["vegetarian", "vegan"]
+synonyms = ["gelatine", "unflavored gelatin"]
+
+[entries.dairy]
+group = true
+violates = ["dairy_free", "vegan"]
+
+[entries.cheese]
+group = true
+parents = ["dairy"]
+
+[entries.honey]
+violates = ["vegan"]
+
+[entries.gluten]
+group = true
+violates = ["gluten_free"]
+
+[entries.nuts]
+group = true
+violates = ["nut_free"]
+synonyms = ["nut", "mixed nuts", "chopped nuts"]
+
+[entries."tree nuts"]
+group = true
+parents = ["nuts"]
+
+# ---------------------------------------------------------------------------------------------------
+# Meat, poultry, fish and seafood
+# ---------------------------------------------------------------------------------------------------
+
+[entries.beef]
+parents = ["meat"]
+synonyms = ["ground beef", "steak", "beef roast", "roast beef", "sirloin", "hamburger", "ground chuck"]
+
+[entries.pork]
+parents = ["meat"]
+synonyms = ["pork chop", "pork loin", "pork roast", "ground pork"]
+
+[entries.bacon]
+parents = ["pork"]
+synonyms = ["bacon bits", "bacon bit"]
+
+[entries.ham]
+parents = ["pork"]
+
+[entries.sausage]
+parents = ["pork"]
+synonyms = ["italian sausage", "pork sausage", "breakfast sausage", "kielbasa"]
+
+[entries.lard]
+parents = ["pork"]
+
+[entries.lamb]
+parents = ["meat"]
+
+[entries.veal]
+parents = ["meat"]
+
+[entries.chicken]
+parents = ["poultry"]
+synonyms = ["chicken breast", "chicken thigh", "chicken leg", "chicken wing", "chicken breast half", "ground chicken", "fryer", "fryer chicken", "frying chicken"]
+
+# Bare cuts ("legs, thighs and breasts", "drumsticks"): the animal is not named, but every such cut is meat.
+[entries."meat cut"]
+parents = ["meat"]
+synonyms = ["leg", "thigh", "breast", "drumstick", "wing"]
+
+[entries.turkey]
+parents = ["poultry"]
+synonyms = ["ground turkey", "turkey breast"]
+
+[entries.duck]
+parents = ["poultry"]
+
+[entries.salmon]
+parents = ["fish"]
+
+[entries.tuna]
+parents = ["fish"]
+
+[entries.cod]
+parents = ["fish"]
+
+[entries.tilapia]
+parents = ["fish"]
+
+[entries.anchovy]
+parents = ["fish"]
+synonyms = ["anchovy fillet", "anchovy paste"]
+
+[entries."fish sauce"]
+derived_from = "fish"
+
+[entries.shrimp]
+parents = ["shellfish"]
+synonyms = ["prawn"]
+
+[entries.crab]
+parents = ["shellfish"]
+synonyms = ["crabmeat", "crab meat"]
+
+[entries.lobster]
+parents = ["shellfish"]
+
+[entries.scallop]
+parents = ["shellfish"]
+
+[entries.clam]
+parents = ["shellfish"]
+
+[entries.oyster]
+parents = ["shellfish"]
+
+[entries.mussel]
+parents = ["shellfish"]
+
+# Derived stocks: DP-009, excluded by their base, not required by it.
+[entries."chicken broth"]
+derived_from = "chicken"
+synonyms = ["chicken stock", "chicken bouillon", "chicken bouillon cube", "chicken base"]
+
+[entries."beef broth"]
+derived_from = "beef"
+synonyms = ["beef stock", "beef bouillon", "beef bouillon cube", "beef consomme"]
+
+# Ambiguous: variant unstated, assume it violates (DP-009). Safe variants below win by longest match.
+[entries.broth]
+violates = ["vegetarian", "vegan"]
+synonyms = ["stock", "bouillon", "bouillon cube", "consomme"]
+
+[entries."vegetable broth"]
+synonyms = ["vegetable stock", "vegetable bouillon", "veggie broth", "vegetable bouillon cube"]
+
+[entries."worcestershire sauce"]
+violates = ["vegetarian", "vegan"]
+synonyms = ["worchestershire sauce", "worcestershire"]
+
+# ---------------------------------------------------------------------------------------------------
+# Dairy and eggs
+# ---------------------------------------------------------------------------------------------------
+
+[entries.milk]
+parents = ["dairy"]
+synonyms = ["whole milk", "skim milk", "lowfat milk", "low fat milk", "2% milk", "evaporated milk", "powdered milk", "dry milk", "milk powder"]
+
+[entries.buttermilk]
+parents = ["dairy"]
+
+[entries.butter]
+parents = ["dairy"]
+synonyms = ["unsalted butter", "salted butter", "stick butter"]
+
+[entries.cream]
+parents = ["dairy"]
+synonyms = ["heavy cream", "heavy whipping cream", "whipping cream", "light cream", "half and half", "half half", "whipped cream", "single cream", "double cream"]
+
+[entries."sour cream"]
+parents = ["dairy"]
+
+[entries.yogurt]
+parents = ["dairy"]
+synonyms = ["yoghurt", "greek yogurt", "plain yogurt"]
+
+[entries."condensed milk"]
+parents = ["dairy"]
+synonyms = ["sweetened condensed milk"]
+
+[entries."ice cream"]
+parents = ["dairy"]
+
+[entries.whey]
+parents = ["dairy"]
+
+[entries.ghee]
+parents = ["dairy"]
+
+[entries."cream cheese"]
+parents = ["cheese"]
+
+[entries.cheddar]
+parents = ["cheese"]
+synonyms = ["cheddar cheese", "sharp cheddar", "sharp cheddar cheese"]
+
+[entries.mozzarella]
+parents = ["cheese"]
+synonyms = ["mozzarella cheese"]
+
+[entries.parmesan]
+parents = ["cheese"]
+synonyms = ["parmesan cheese", "parmigiano reggiano", "grated parmesan"]
+
+[entries."cottage cheese"]
+parents = ["cheese"]
+
+[entries."ricotta"]
+parents = ["cheese"]
+synonyms = ["ricotta cheese"]
+
+[entries.egg]
+violates = ["vegan"]
+synonyms = ["large egg", "whole egg"]
+
+[entries."egg white"]
+parents = ["egg"]
+synonyms = ["egg whites"]
+
+[entries."egg yolk"]
+parents = ["egg"]
+synonyms = ["egg yolks"]
+
+[entries.mayonnaise]
+derived_from = "egg"
+synonyms = ["mayo", "miracle whip"]
+
+[entries."egg noodles"]
+derived_from = "egg"
+parents = ["pasta"]
+
+# Ambiguous: assume the milk variant (DP-009).
+[entries.chocolate]
+violates = ["dairy_free", "vegan"]
+synonyms = ["m ms", "m m s", "chocolate chips", "chocolate chip", "semisweet chocolate", "milk chocolate", "dark chocolate", "baking chocolate", "white chocolate"]
+
+# Ambiguous: assume butter-based spread (DP-009).
+[entries.margarine]
+violates = ["dairy_free", "vegan"]
+synonyms = ["oleo"]
+
+[entries.pesto]
+violates = ["dairy_free", "vegan", "nut_free"]
+
+# ---------------------------------------------------------------------------------------------------
+# Gluten sources (DP-009 and plan section 4: plain flour is wheat, soy sauce contains gluten)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.flour]
+parents = ["gluten"]
+synonyms = ["all purpose flour", "plain flour", "bread flour", "cake flour", "self rising flour", "self raising flour", "wheat flour", "whole wheat flour", "unbleached flour", "white flour"]
+
+[entries.wheat]
+parents = ["gluten"]
+synonyms = ["wheat germ", "wheat bran", "bulgur", "semolina", "farina"]
+
+[entries.barley]
+parents = ["gluten"]
+
+[entries.rye]
+parents = ["gluten"]
+synonyms = ["rye flour"]
+
+[entries.couscous]
+parents = ["gluten"]
+
+[entries.seitan]
+parents = ["gluten"]
+
+[entries.beer]
+parents = ["gluten"]
+
+[entries."soy sauce"]
+parents = ["gluten"]
+synonyms = ["shoyu", "soya sauce"]
+
+[entries.bread]
+parents = ["gluten"]
+synonyms = ["white bread", "whole wheat bread", "french bread", "italian bread", "hamburger bun", "hot dog bun", "bun", "dinner roll", "crescent roll", "biscuit"]
+
+[entries."bread crumbs"]
+parents = ["bread"]
+synonyms = ["fresh breadcrumb", "fresh breadcrumbs", "breadcrumbs", "bread crumb", "panko", "cracker crumbs", "graham cracker crumbs"]
+
+[entries.pasta]
+parents = ["gluten"]
+synonyms = ["spaghetti", "macaroni", "noodle", "penne", "linguine", "fettuccine", "lasagna noodles", "rotini", "angel hair"]
+
+[entries.tortilla]
+parents = ["gluten"]
+synonyms = ["flour tortilla"]
+
+[entries.crackers]
+parents = ["gluten"]
+synonyms = ["cracker", "saltines", "graham crackers", "ritz crackers"]
+
+[entries."cake mix"]
+parents = ["gluten"]
+synonyms = ["brownie mix", "biscuit mix", "bisquick", "muffin mix", "pancake mix", "yellow cake mix", "white cake mix", "chocolate cake mix", "german chocolate cake mix", "devils food cake mix", "spice cake mix", "lemon cake mix", "angel food cake mix", "strawberry cake mix"]
+
+[entries."pie crust"]
+parents = ["gluten"]
+synonyms = ["crust", "graham cracker crust", "pastry", "puff pastry", "phyllo dough", "pizza dough", "pie shell", "refrigerated pie crust"]
+
+# Neutral grain look-alikes (oats are assumed gluten-free, see assumptions in the spec).
+[entries.oats]
+synonyms = ["rolled oats", "quick oats", "old fashioned oats", "oatmeal", "quick cooking oats"]
+
+[entries."corn tortilla"]
+
+[entries.cornstarch]
+synonyms = ["corn starch", "cornflour"]
+
+[entries.cornmeal]
+
+[entries."rice flour"]
+
+[entries.rice]
+synonyms = ["white rice", "brown rice", "long grain rice", "cooked rice", "basmati rice"]
+
+# ---------------------------------------------------------------------------------------------------
+# Nuts (DP-009: coconut is not a nut; peanuts count as nuts, plan section 4)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.almond]
+parents = ["tree nuts"]
+synonyms = ["sliced almonds", "slivered almonds", "almond extract", "almond flour", "almond meal"]
+
+[entries."almond milk"]
+parents = ["almond"]
+
+[entries."almond butter"]
+parents = ["almond"]
+
+[entries.walnut]
+parents = ["tree nuts"]
+synonyms = ["walnut halves", "walnut pieces", "walnut oil"]
+
+[entries.pecan]
+parents = ["tree nuts"]
+synonyms = ["pecan halves", "pecan pieces"]
+
+[entries.cashew]
+parents = ["tree nuts"]
+synonyms = ["cashew butter", "cashew milk"]
+
+[entries.pistachio]
+parents = ["tree nuts"]
+
+[entries.hazelnut]
+parents = ["tree nuts"]
+synonyms = ["filbert", "hazelnut spread"]
+
+[entries.macadamia]
+parents = ["tree nuts"]
+synonyms = ["macadamia nut"]
+
+[entries."pine nut"]
+parents = ["tree nuts"]
+synonyms = ["pignoli"]
+
+[entries.chestnut]
+parents = ["tree nuts"]
+
+[entries.nutella]
+parents = ["hazelnut"]
+violates = ["dairy_free", "vegan"]
+
+[entries.peanut]
+parents = ["nuts"]
+synonyms = ["peanut oil", "roasted peanuts"]
+
+[entries."peanut butter"]
+parents = ["peanut"]
+synonyms = ["creamy peanut butter", "crunchy peanut butter", "chunky peanut butter"]
+
+# ---------------------------------------------------------------------------------------------------
+# Look-alikes that must NOT inherit from the entries they resemble (plan section 4)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.eggplant]
+synonyms = ["aubergine"]
+
+[entries."butternut squash"]
+
+[entries."cream of tartar"]
+
+[entries."walnut sized"]
+synonyms = ["size of a walnut", "size of walnut", "size of walnuts", "walnut size"]
+
+[entries."water chestnut"]
+
+[entries."apple butter"]
+
+[entries."cocoa butter"]
+
+[entries."butter bean"]
+synonyms = ["butter beans"]
+
+[entries."butter lettuce"]
+
+# DP-009: coconut is neither a nut nor dairy.
+[entries.coconut]
+synonyms = ["coconut milk", "coconut cream", "cream of coconut", "shredded coconut", "flaked coconut", "coconut flakes", "coconut oil", "coconut flour", "sweetened flaked coconut"]
+
+[entries."soy milk"]
+synonyms = ["soymilk", "rice milk", "oat milk"]
+
+# ---------------------------------------------------------------------------------------------------
+# Common neutral ingredients (the vocabulary grows from corpus frequencies, see the coverage report)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.onion]
+synonyms = ["yellow onion", "white onion", "red onion", "sweet onion", "green onion", "scallion", "spring onion", "shallot"]
+
+[entries."onion powder"]
+derived_from = "onion"
+synonyms = ["onion salt", "dried onion", "onion flakes", "minced onion", "dried minced onion"]
+
+[entries.garlic]
+synonyms = ["garlic clove", "garlic cloves", "clove garlic", "cloves garlic", "minced garlic"]
+
+[entries."garlic powder"]
+derived_from = "garlic"
+synonyms = ["garlic salt"]
+
+[entries.mushroom]
+synonyms = ["button mushroom", "portobello mushroom", "cremini mushroom", "shiitake mushroom"]
+
+[entries.tomato]
+irregular_plurals = ["tomatoes"]
+synonyms = ["roma tomato", "cherry tomato", "plum tomato", "diced tomatoes", "crushed tomatoes", "tomato sauce", "tomato paste", "tomato puree"]
+
+[entries.potato]
+irregular_plurals = ["potatoes"]
+synonyms = ["russet potato", "red potato", "sweet potato", "yukon gold potato"]
+
+[entries.carrot]
+[entries.celery]
+[entries.spinach]
+[entries.lettuce]
+[entries.cucumber]
+[entries.zucchini]
+synonyms = ["courgette"]
+
+[entries."bell pepper"]
+synonyms = ["green pepper", "red pepper", "green bell pepper", "red bell pepper", "sweet pepper"]
+
+[entries.broccoli]
+[entries.cauliflower]
+[entries.cabbage]
+[entries.corn]
+[entries.peas]
+[entries."green beans"]
+[entries.apple]
+[entries.banana]
+[entries.lemon]
+synonyms = ["lemon juice", "lemon zest", "lemon peel"]
+
+[entries.lime]
+synonyms = ["lime juice"]
+
+[entries.orange]
+synonyms = ["orange juice", "orange zest"]
+
+[entries.raisin]
+[entries.cranberry]
+[entries.strawberry]
+[entries.blueberry]
+[entries.pineapple]
+
+[entries.salt]
+synonyms = ["kosher salt", "sea salt", "table salt"]
+
+[entries.pepper]
+synonyms = ["black pepper", "ground pepper", "ground black pepper", "white pepper", "cayenne pepper", "cayenne", "red pepper flakes", "crushed red pepper"]
+
+[entries.sugar]
+synonyms = ["white sugar", "granulated sugar", "brown sugar", "light brown sugar", "dark brown sugar", "powdered sugar", "confectioners sugar", "icing sugar", "caster sugar", "superfine sugar"]
+
+[entries."maple syrup"]
+[entries.molasses]
+[entries.vanilla]
+synonyms = ["vanilla extract", "vanilla bean", "pure vanilla extract"]
+
+[entries."baking powder"]
+synonyms = ["baking pwdr"]
+[entries."baking soda"]
+synonyms = ["bicarbonate of soda", "soda"]
+
+[entries.yeast]
+synonyms = ["active dry yeast", "dry yeast", "instant yeast"]
+
+[entries.cinnamon]
+synonyms = ["ground cinnamon", "cinnamon stick"]
+
+[entries.nutmeg]
+[entries.ginger]
+synonyms = ["fresh ginger", "ground ginger", "ginger root", "gingerroot", "minced fresh gingerroot", "grated gingerroot", "grated fresh gingerroot"]
+
+[entries.paprika]
+[entries.cumin]
+[entries."chili powder"]
+synonyms = ["chile powder", "chili pwdr"]
+
+[entries.oregano]
+[entries.basil]
+[entries.thyme]
+[entries.parsley]
+synonyms = ["fresh parsley", "flat leaf parsley"]
+
+[entries.cilantro]
+synonyms = ["fresh cilantro", "coriander leaves"]
+
+[entries.rosemary]
+[entries.sage]
+[entries.dill]
+[entries.mustard]
+synonyms = ["dijon mustard", "dry mustard", "yellow mustard", "prepared mustard"]
+
+[entries.ketchup]
+synonyms = ["catsup"]
+
+[entries.vinegar]
+synonyms = ["white vinegar", "apple cider vinegar", "cider vinegar", "red wine vinegar", "balsamic vinegar", "rice vinegar"]
+
+[entries.wine]
+synonyms = ["white wine", "red wine", "dry white wine", "dry red wine"]
+
+[entries.water]
+synonyms = ["cold water", "hot water", "warm water", "boiling water", "ice water", "ice"]
+
+[entries."olive oil"]
+synonyms = ["extra virgin olive oil", "virgin olive oil"]
+
+[entries."vegetable oil"]
+synonyms = ["canola oil", "cooking oil", "salad oil", "corn oil", "sunflower oil", "safflower oil", "oil"]
+
+[entries.shortening]
+synonyms = ["vegetable shortening", "crisco"]
+
+[entries.cocoa]
+synonyms = ["cocoa powder", "unsweetened cocoa", "unsweetened cocoa powder", "baking cocoa"]
+
+[entries.beans]
+synonyms = ["black beans", "kidney beans", "pinto beans", "white beans", "navy beans", "cannellini beans", "chickpeas", "garbanzo beans", "lentils"]
+
+[entries.tofu]
+
+# ---------------------------------------------------------------------------------------------------
+# Vocabulary growth, round 1: diet-relevant entries found in the coverage report
+# ---------------------------------------------------------------------------------------------------
+
+[entries.feta]
+parents = ["cheese"]
+synonyms = ["feta cheese"]
+
+[entries."monterey jack"]
+parents = ["cheese"]
+synonyms = ["jack cheese", "monterey jack cheese"]
+
+[entries."pepper jack"]
+parents = ["cheese"]
+synonyms = ["pepper jack cheese"]
+
+[entries.colby]
+parents = ["cheese"]
+synonyms = ["colby cheese", "colby jack"]
+
+[entries.swiss]
+parents = ["cheese"]
+synonyms = ["swiss cheese"]
+
+[entries.provolone]
+parents = ["cheese"]
+
+[entries.gouda]
+parents = ["cheese"]
+
+[entries.brie]
+parents = ["cheese"]
+
+[entries.gruyere]
+parents = ["cheese"]
+
+[entries.havarti]
+parents = ["cheese"]
+
+[entries.mascarpone]
+parents = ["cheese"]
+
+[entries.neufchatel]
+parents = ["cheese"]
+
+[entries.paneer]
+parents = ["cheese"]
+
+[entries.gorgonzola]
+parents = ["cheese"]
+
+[entries.roquefort]
+parents = ["cheese"]
+
+[entries.stilton]
+parents = ["cheese"]
+
+[entries.romano]
+parents = ["cheese"]
+synonyms = ["pecorino romano", "romano cheese", "pecorino"]
+
+[entries."american cheese"]
+parents = ["cheese"]
+synonyms = ["processed cheese", "cheese slices"]
+
+[entries."goat cheese"]
+parents = ["cheese"]
+synonyms = ["chevre"]
+
+[entries."blue cheese"]
+parents = ["cheese"]
+synonyms = ["bleu cheese"]
+
+[entries.velveeta]
+parents = ["cheese"]
+synonyms = ["cheez whiz"]
+
+[entries."string cheese"]
+parents = ["cheese"]
+
+[entries."cool whip"]
+parents = ["dairy"]
+synonyms = ["cool whip topping", "cool whip whipped topping"]
+
+[entries."whipped topping"]
+parents = ["dairy"]
+
+[entries."dream whip"]
+parents = ["dairy"]
+
+[entries."creme fraiche"]
+parents = ["dairy"]
+
+[entries.kefir]
+parents = ["dairy"]
+
+[entries.eggnog]
+parents = ["dairy"]
+violates = ["vegan"]
+
+[entries.custard]
+parents = ["dairy"]
+violates = ["vegan"]
+
+[entries."ranch dressing"]
+violates = ["dairy_free", "vegan"]
+synonyms = ["ranch", "ranch salad dressing", "buttermilk dressing"]
+
+[entries."blue cheese dressing"]
+violates = ["dairy_free", "vegan"]
+
+[entries.frosting]
+violates = ["dairy_free", "vegan"]
+synonyms = ["icing", "cake frosting", "canned frosting"]
+
+[entries.caramel]
+violates = ["dairy_free", "vegan"]
+
+[entries.butterscotch]
+violates = ["dairy_free", "vegan"]
+
+[entries."butterscotch chips"]
+violates = ["dairy_free", "vegan"]
+
+[entries.toffee]
+violates = ["dairy_free", "vegan"]
+
+[entries."salad dressing"]
+violates = ["vegan"]
+
+[entries."egg beaters"]
+parents = ["egg"]
+synonyms = ["egg substitute", "liquid egg substitute"]
+
+[entries."cream of mushroom soup"]
+parents = ["dairy", "gluten"]
+
+[entries."cream of celery soup"]
+parents = ["dairy", "gluten"]
+
+[entries."cream of potato soup"]
+parents = ["dairy", "gluten"]
+
+[entries."cream of broccoli soup"]
+parents = ["dairy", "gluten"]
+
+[entries."cream of chicken soup"]
+parents = ["dairy", "gluten"]
+derived_from = "chicken"
+
+[entries.marshmallow]
+violates = ["vegetarian", "vegan"]
+synonyms = ["miniature marshmallows", "mini marshmallows"]
+
+[entries."marshmallow creme"]
+violates = ["vegan"]
+synonyms = ["marshmallow fluff", "marshmallow cream"]
+
+[entries.jello]
+parents = ["gelatin"]
+synonyms = ["jell o", "gelatin dessert", "flavored gelatin"]
+
+[entries."hot dog"]
+parents = ["meat"]
+synonyms = ["frankfurter", "wiener", "franks"]
+
+[entries.venison]
+parents = ["meat"]
+
+[entries.bison]
+parents = ["meat"]
+
+[entries.rabbit]
+parents = ["meat"]
+
+[entries.pepperoni]
+parents = ["pork"]
+
+[entries.salami]
+parents = ["pork"]
+
+[entries.prosciutto]
+parents = ["pork"]
+
+[entries.pancetta]
+parents = ["pork"]
+
+[entries."canadian bacon"]
+parents = ["pork"]
+
+[entries.chorizo]
+parents = ["pork"]
+
+[entries.bratwurst]
+parents = ["pork"]
+
+[entries."smoked sausage"]
+parents = ["pork"]
+
+[entries.andouille]
+parents = ["pork"]
+
+[entries.spareribs]
+parents = ["pork"]
+
+[entries."pork ribs"]
+parents = ["pork"]
+
+[entries."baby back ribs"]
+parents = ["pork"]
+
+[entries.hamburg]
+parents = ["beef"]
+
+[entries."ground round"]
+parents = ["beef"]
+
+[entries."corned beef"]
+parents = ["beef"]
+
+[entries."pot roast"]
+parents = ["beef"]
+
+[entries."chuck roast"]
+parents = ["beef"]
+
+[entries."stew meat"]
+parents = ["beef"]
+synonyms = ["beef stew meat"]
+
+[entries.brisket]
+parents = ["beef"]
+
+[entries."beef tenderloin"]
+parents = ["beef"]
+
+[entries."flank steak"]
+parents = ["beef"]
+
+[entries.pastrami]
+parents = ["beef"]
+
+[entries.bologna]
+parents = ["beef"]
+
+[entries."short ribs"]
+parents = ["beef"]
+
+[entries."turkey bacon"]
+parents = ["turkey"]
+
+[entries.catfish]
+parents = ["fish"]
+
+[entries.trout]
+parents = ["fish"]
+
+[entries.halibut]
+parents = ["fish"]
+
+[entries.haddock]
+parents = ["fish"]
+
+[entries."mahi mahi"]
+parents = ["fish"]
+
+[entries.swordfish]
+parents = ["fish"]
+
+[entries.sardine]
+parents = ["fish"]
+
+[entries.snapper]
+parents = ["fish"]
+
+[entries.flounder]
+parents = ["fish"]
+
+[entries.caviar]
+parents = ["fish"]
+
+[entries."imitation crab"]
+parents = ["fish"]
+synonyms = ["surimi"]
+
+[entries."oyster sauce"]
+parents = ["gluten"]
+derived_from = "oyster"
+
+[entries."teriyaki sauce"]
+parents = ["gluten"]
+synonyms = ["teriyaki marinade"]
+
+[entries."hoisin sauce"]
+parents = ["gluten"]
+synonyms = ["hoisin"]
+
+[entries.matzo]
+parents = ["gluten"]
+synonyms = ["matzo meal", "matzah"]
+
+[entries.cake]
+violates = ["gluten_free", "vegan"]
+
+[entries."angel food cake"]
+violates = ["gluten_free", "vegan"]
+
+[entries."sponge cake"]
+violates = ["gluten_free", "vegan"]
+
+[entries."yellow cake"]
+violates = ["gluten_free", "vegan"]
+
+[entries."white cake"]
+violates = ["gluten_free", "vegan"]
+
+[entries.cookie]
+parents = ["gluten"]
+
+[entries.oreo]
+parents = ["gluten"]
+synonyms = ["oreo cookies", "oreos"]
+
+[entries."vanilla wafers"]
+parents = ["gluten"]
+
+[entries.gingersnaps]
+parents = ["gluten"]
+
+[entries.shortbread]
+parents = ["gluten"]
+
+[entries."cookie crumbs"]
+parents = ["gluten"]
+
+[entries.ladyfingers]
+parents = ["gluten"]
+
+[entries.pretzel]
+parents = ["gluten"]
+
+[entries.crouton]
+parents = ["gluten"]
+
+[entries.cereal]
+parents = ["gluten"]
+
+[entries."corn flakes"]
+parents = ["gluten"]
+
+[entries."rice krispies"]
+parents = ["gluten"]
+
+[entries.cheerios]
+parents = ["gluten"]
+
+[entries."bran flakes"]
+parents = ["gluten"]
+
+[entries.stuffing]
+parents = ["gluten"]
+
+[entries."wonton wrappers"]
+parents = ["gluten"]
+synonyms = ["egg roll wrappers", "spring roll wrappers"]
+
+[entries."pizza crust"]
+parents = ["gluten"]
+
+[entries.pita]
+parents = ["bread"]
+
+[entries.bagel]
+parents = ["bread"]
+
+[entries."english muffin"]
+parents = ["bread"]
+
+[entries.muffin]
+parents = ["bread"]
+
+[entries."hoagie roll"]
+parents = ["bread"]
+
+[entries.naan]
+parents = ["bread"]
+
+[entries.orzo]
+parents = ["pasta"]
+
+[entries.ramen]
+parents = ["pasta"]
+
+[entries.udon]
+parents = ["pasta"]
+
+[entries.lasagna]
+parents = ["pasta"]
+
+[entries.ziti]
+parents = ["pasta"]
+
+[entries.rigatoni]
+parents = ["pasta"]
+
+[entries.vermicelli]
+parents = ["pasta"]
+
+[entries.tortellini]
+parents = ["pasta"]
+
+[entries.ravioli]
+parents = ["pasta"]
+
+[entries.gnocchi]
+parents = ["pasta"]
+
+[entries."bow tie pasta"]
+parents = ["pasta"]
+
+[entries.farfalle]
+parents = ["pasta"]
+
+[entries.marzipan]
+parents = ["almond"]
+
+[entries."almond paste"]
+parents = ["almond"]
+
+# ---------------------------------------------------------------------------------------------------
+# Vocabulary growth, round 1: neutral ingredients (spices, sauces, alcohol, produce, pantry)
+# ---------------------------------------------------------------------------------------------------
+
+[entries."bay leaf"]
+irregular_plurals = ["bay leaves"]
+
+[entries."curry powder"]
+synonyms = ["curry paste", "curry"]
+
+[entries.clove]
+synonyms = ["cloves", "ground cloves", "whole cloves", "ground clove"]
+
+[entries.allspice]
+synonyms = ["ground allspice", "whole allspice"]
+
+[entries."italian seasoning"]
+synonyms = ["dried italian seasoning"]
+
+[entries."poultry seasoning"]
+
+[entries."seasoned salt"]
+
+[entries."lemon pepper"]
+
+[entries.turmeric]
+synonyms = ["ground turmeric", "turmeric powder"]
+
+[entries.coriander]
+synonyms = ["ground coriander", "coriander seeds", "coriander seed", "coriander powder"]
+
+[entries.cardamom]
+synonyms = ["ground cardamom"]
+
+[entries."star anise"]
+
+[entries.anise]
+
+[entries.saffron]
+
+[entries.marjoram]
+synonyms = ["dried marjoram"]
+
+[entries.tarragon]
+synonyms = ["dried tarragon"]
+
+[entries.mint]
+synonyms = ["mint leaves", "fresh mint", "fresh mint leaves", "chopped fresh mint"]
+
+[entries."fennel seed"]
+synonyms = ["fennel seeds"]
+
+[entries.fennel]
+
+[entries."caraway seed"]
+synonyms = ["caraway seeds"]
+
+[entries."poppy seed"]
+synonyms = ["poppy seeds"]
+
+[entries."sesame seed"]
+synonyms = ["sesame seeds", "toasted sesame seeds", "sesame seeds toasted"]
+
+[entries."celery seed"]
+synonyms = ["celery seeds"]
+
+[entries."mustard seed"]
+synonyms = ["mustard seeds"]
+
+[entries."cumin seed"]
+synonyms = ["cumin seeds"]
+
+[entries.lemongrass]
+
+[entries."garam masala"]
+
+[entries."pumpkin pie spice"]
+
+[entries."five spice powder"]
+synonyms = ["chinese five spice powder"]
+
+[entries."old bay seasoning"]
+
+[entries."cajun seasoning"]
+
+[entries."taco seasoning"]
+synonyms = ["taco seasoning mix"]
+
+[entries."chili seasoning mix"]
+
+[entries.peppercorn]
+synonyms = ["black peppercorns", "whole black peppercorns"]
+
+[entries.horseradish]
+synonyms = ["prepared horseradish"]
+
+[entries.wasabi]
+
+[entries.caper]
+synonyms = ["capers", "drained capers"]
+
+[entries.chive]
+synonyms = ["chives", "chopped chives", "chopped fresh chives"]
+
+[entries."herbes de provence"]
+
+[entries."peppermint extract"]
+
+[entries."lemon extract"]
+
+[entries."orange extract"]
+
+[entries."coconut extract"]
+
+[entries."rum extract"]
+
+[entries."maple extract"]
+
+[entries.accent]
+
+[entries.salsa]
+
+[entries."enchilada sauce"]
+
+[entries."picante sauce"]
+
+[entries."taco sauce"]
+
+[entries.rotel]
+
+[entries."pizza sauce"]
+
+[entries."marinara sauce"]
+
+[entries."spaghetti sauce"]
+
+[entries."pasta sauce"]
+
+[entries."hot sauce"]
+synonyms = ["tabasco sauce", "tabasco", "pepper sauce"]
+
+[entries.sriracha]
+
+[entries."chili sauce"]
+
+[entries."chili garlic sauce"]
+
+[entries."buffalo sauce"]
+
+[entries."barbecue sauce"]
+synonyms = ["bbq sauce", "barbeque sauce"]
+
+[entries."liquid smoke"]
+
+[entries.tahini]
+
+[entries."sesame oil"]
+
+[entries."cooking spray"]
+synonyms = ["vegetable cooking spray", "nonstick cooking spray", "pam", "nonstick spray"]
+
+[entries."tomato juice"]
+
+[entries."cranberry sauce"]
+
+[entries."italian dressing"]
+
+[entries.sherry]
+synonyms = ["dry sherry"]
+
+[entries.bourbon]
+
+[entries.vodka]
+
+[entries.brandy]
+
+[entries.rum]
+synonyms = ["dark rum", "light rum"]
+
+[entries.gin]
+
+[entries.tequila]
+
+[entries.cognac]
+
+[entries.kahlua]
+
+[entries.amaretto]
+
+[entries."triple sec"]
+
+[entries."grand marnier"]
+
+[entries.vermouth]
+synonyms = ["dry vermouth"]
+
+[entries.sake]
+
+[entries.champagne]
+
+[entries.liqueur]
+
+[entries.whiskey]
+
+[entries.port]
+
+[entries.grenadine]
+
+[entries.mirin]
+
+[entries.marsala]
+
+[entries."rice wine"]
+
+[entries."cooking wine"]
+
+[entries.avocado]
+
+[entries.asparagus]
+
+[entries."yellow squash"]
+synonyms = ["summer squash"]
+
+[entries."acorn squash"]
+
+[entries."spaghetti squash"]
+
+[entries.pumpkin]
+synonyms = ["pumpkin puree", "canned pumpkin"]
+
+[entries."bean sprouts"]
+
+[entries.arugula]
+
+[entries.romaine]
+synonyms = ["romaine lettuce"]
+
+[entries."iceberg lettuce"]
+
+[entries."mixed greens"]
+synonyms = ["salad greens"]
+
+[entries.watercress]
+
+[entries.endive]
+
+[entries."napa cabbage"]
+
+[entries.kale]
+
+[entries."collard greens"]
+
+[entries."swiss chard"]
+
+[entries."bok choy"]
+
+[entries."snow peas"]
+
+[entries."sugar snap peas"]
+
+[entries.leek]
+
+[entries.artichoke]
+synonyms = ["artichoke hearts"]
+
+[entries.beet]
+
+[entries.turnip]
+
+[entries.parsnip]
+
+[entries.radish]
+
+[entries.okra]
+
+[entries."brussels sprouts"]
+
+[entries.jicama]
+
+[entries."bamboo shoots"]
+
+[entries.chipotle]
+
+[entries.serrano]
+
+[entries.poblano]
+
+[entries.habanero]
+
+[entries."green chile"]
+synonyms = ["green chilies", "chopped green chilies", "diced green chilies", "green chiles"]
+
+[entries.jalapeno]
+synonyms = ["jalapeno pepper"]
+
+[entries."chili pepper"]
+synonyms = ["chile pepper"]
+
+[entries.cherry]
+
+[entries."maraschino cherry"]
+
+[entries.raspberry]
+
+[entries.blackberry]
+
+[entries.peach]
+
+[entries.plum]
+
+[entries.pear]
+
+[entries.apricot]
+
+[entries.mango]
+
+[entries.kiwi]
+
+[entries.grape]
+
+[entries.melon]
+
+[entries.watermelon]
+
+[entries.cantaloupe]
+
+[entries.papaya]
+
+[entries.rhubarb]
+
+[entries.grapefruit]
+
+[entries.tangerine]
+
+[entries."mandarin orange"]
+
+[entries."dried cranberries"]
+synonyms = ["craisins"]
+
+[entries.currant]
+
+[entries.date]
+
+[entries.fig]
+
+[entries.prune]
+
+[entries.olive]
+synonyms = ["black olives", "sliced black olives", "green olives", "kalamata olives", "ripe olives"]
+
+[entries.pimento]
+synonyms = ["pimentos", "chopped pimento", "pimiento"]
+
+[entries."roasted red pepper"]
+
+[entries."mixed vegetables"]
+
+[entries.sauerkraut]
+
+[entries.kimchi]
+
+[entries.coleslaw]
+
+[entries.pomegranate]
+
+[entries."club soda"]
+synonyms = ["soda water", "seltzer"]
+
+[entries."ginger ale"]
+
+[entries.cola]
+
+[entries.lemonade]
+synonyms = ["frozen lemonade"]
+
+[entries.tang]
+
+[entries."corn syrup"]
+synonyms = ["karo syrup", "light corn syrup", "dark corn syrup", "white syrup"]
+
+[entries.syrup]
+synonyms = ["pancake syrup"]
+
+[entries."simple syrup"]
+
+[entries."agave nectar"]
+synonyms = ["agave"]
+
+[entries."golden syrup"]
+
+[entries."fruit cocktail"]
+
+[entries.jam]
+synonyms = ["preserves", "apricot preserves", "apricot jam", "raspberry jam", "strawberry jam"]
+
+[entries.jelly]
+synonyms = ["grape jelly"]
+
+[entries.marmalade]
+
+[entries."food coloring"]
+synonyms = ["red food coloring", "green food coloring", "yellow food coloring", "food colouring"]
+
+[entries.relish]
+synonyms = ["sweet pickle relish", "pickle relish"]
+
+[entries.pickle]
+synonyms = ["dill pickle", "pickles", "gherkins"]
+
+[entries.coffee]
+synonyms = ["instant coffee", "instant coffee granules", "brewed coffee", "strong coffee"]
+
+[entries.espresso]
+
+[entries.tea]
+
+[entries."xanthan gum"]
+
+[entries.pectin]
+
+[entries.tapioca]
+
+[entries.arrowroot]
+
+[entries."potato starch"]
+synonyms = ["katakuriko"]
+
+[entries."instant mashed potatoes"]
+
+[entries."hash browns"]
+synonyms = ["frozen hash browns"]
+
+[entries.quinoa]
+
+[entries."wild rice"]
+
+[entries.polenta]
+
+[entries.grits]
+
+[entries.hominy]
+
+[entries.millet]
+
+[entries.buckwheat]
+
+[entries.popcorn]
+synonyms = ["popped popcorn"]
+
+[entries."tortilla chips"]
+
+[entries."corn chips"]
+
+[entries."potato chips"]
+
+[entries."taco shells"]
+
+[entries.guacamole]
+
+[entries.hummus]
+
+[entries."refried beans"]
+
+[entries."baked beans"]
+
+[entries.flaxseed]
+synonyms = ["flax seed"]
+
+[entries."chia seeds"]
+
+[entries."sunflower seed"]
+synonyms = ["sunflower seeds"]
+
+[entries."pumpkin seed"]
+
+# ---------------------------------------------------------------------------------------------------
+# Vocabulary growth, round 2
+# ---------------------------------------------------------------------------------------------------
+
+[entries."alfredo sauce"]
+parents = ["dairy"]
+
+[entries."white sauce"]
+parents = ["dairy", "gluten"]
+synonyms = ["bechamel"]
+
+[entries."thousand island dressing"]
+violates = ["vegan"]
+synonyms = ["french dressing", "catalina dressing"]
+
+[entries.meatballs]
+parents = ["meat"]
+synonyms = ["meatball"]
+
+[entries."meat loaf mix"]
+parents = ["meat"]
+
+[entries.crawfish]
+parents = ["shellfish"]
+synonyms = ["crawfish tails"]
+
+[entries.cupcake]
+violates = ["gluten_free", "vegan"]
+
+[entries."baking mix"]
+parents = ["gluten"]
+synonyms = ["biscuit baking mix", "jiffy baking mix"]
+
+[entries."cornbread mix"]
+parents = ["gluten"]
+synonyms = ["box jiffy cornbread mix"]
+
+[entries."gravy mix"]
+parents = ["gluten"]
+synonyms = ["brown gravy mix", "gravy"]
+
+[entries.cornbread]
+parents = ["gluten"]
+
+[entries.bran]
+parents = ["gluten"]
+
+[entries."all bran"]
+parents = ["gluten"]
+synonyms = ["wheat bran cereal"]
+
+[entries.granola]
+parents = ["gluten"]
+
+[entries.fusilli]
+parents = ["gluten"]
+
+[entries."bulgur wheat"]
+parents = ["gluten"]
+
+[entries."cracker meal"]
+parents = ["gluten"]
+
+[entries."self rising meal"]
+parents = ["gluten"]
+
+[entries."taco mix"]
+parents = ["gluten"]
+
+[entries.cornflakes]
+parents = ["cereal"]
+
+[entries."crushed cornflakes"]
+parents = ["cereal"]
+
+[entries."cornflake crumbs"]
+parents = ["cereal"]
+
+[entries.tamari]
+synonyms = ["tamari sauce"]
+
+[entries.applesauce]
+synonyms = ["unsweetened applesauce"]
+
+[entries.mace]
+
+[entries."chili flakes"]
+
+[entries."creole seasoning"]
+
+[entries.evoo]
+
+[entries.miso]
+
+[entries."pickling spice"]
+synonyms = ["pickling spices", "mixed pickling spices"]
+
+[entries.savory]
+
+[entries."fenugreek seeds"]
+
+[entries."mixed spice"]
+
+[entries."maple flavoring"]
+
+[entries."sambal oelek"]
+
+[entries."adobo seasoning"]
+
+[entries."adobo sauce"]
+
+[entries.harissa]
+
+[entries."tamarind paste"]
+
+[entries.tomatillo]
+
+[entries.yam]
+
+[entries."tater tots"]
+
+[entries.chutney]
+
+[entries.kirsch]
+
+[entries."kabocha squash"]
+
+[entries."juniper berries"]
+
+[entries."alfalfa sprouts"]
+
+[entries."masa harina"]
+
+[entries."bouquet garni"]
+
+[entries."cocktail sauce"]
+
+[entries."sweet and sour sauce"]
+
+[entries."angostura bitters"]
+
+[entries."creme de cacao"]
+
+[entries.pernod]
+
+[entries.campari]
+
+[entries."blue curacao"]
+
+[entries.splenda]
+synonyms = ["splenda granular", "sweet n low", "artificial sweetener", "liquid sweetener", "stevia"]
+
+[entries."monosodium glutamate"]
+synonyms = ["msg"]
+
+[entries."v juice"]
+synonyms = ["vegetable juice", "v vegetable juice"]
+
+[entries.cider]
+
+[entries.coke]
+
+[entries.sprite]
+
+[entries."kool aid"]
+
+[entries."frozen limeade"]
+
+[entries."candy sprinkles"]
+
+[entries."red hots"]
+
+[entries."fleur de sel"]
+
+[entries."oat bran"]
+
+[entries."oat flour"]
+
+[entries."chopped fresh dill"]
+
+[entries."parchment paper"]
+
+[entries.toothpicks]
+
+[entries.skewers]
+
+# ---------------------------------------------------------------------------------------------------
+# Vocabulary growth, round 3: canned soups, mixes and look-alike seasonings (found by reviewing frequent lines)
+# ---------------------------------------------------------------------------------------------------
+
+[entries."mushroom soup"]
+parents = ["dairy", "gluten"]
+synonyms = ["condensed mushroom soup", "golden mushroom soup"]
+
+[entries."cheddar cheese soup"]
+parents = ["dairy", "gluten"]
+
+# Canned tomato soup is thickened with wheat flour; assumed to violate (DP-009 ambiguity policy).
+[entries."tomato soup"]
+violates = ["gluten_free"]
+synonyms = ["condensed tomato soup"]
+
+# Dry onion soup mix contains wheat; assumed to violate (DP-009 ambiguity policy).
+[entries."onion soup mix"]
+parents = ["gluten"]
+synonyms = ["dry onion soup mix", "lipton onion soup mix", "onion soup"]
+
+# Look-alikes: seasonings named after what they season are not that ingredient.
+[entries."seafood seasoning"]
+
+[entries."steak seasoning"]
+
+[entries."chicken seasoning"]
+
+# ---------------------------------------------------------------------------------------------------
+# Kitchen equipment named after an ingredient: neutral look-alikes (found in the directions measurement)
+# ---------------------------------------------------------------------------------------------------
+
+[entries."cookie sheet"]
+
+[entries."cookie cutter"]
+
+[entries."cookie press"]
+
+[entries."cookie pan"]
+
+[entries."muffin pan"]
+
+[entries."muffin tin"]
+
+[entries."cupcake liners"]
+
+[entries."cupcake wrappers"]
+
+[entries."cupcake pan"]
+
+[entries."cake pan"]
+
+[entries."cake plate"]
+
+[entries."cake stand"]
+
+[entries."cake rack"]
+
+[entries."cake tester"]
+
+[entries."bread pan"]
+
+[entries."bread machine"]
+
+[entries."bread board"]
+
+[entries."bread knife"]
+
+[entries."butter knife"]
+
+[entries."butter dish"]
+
+# ---------------------------------------------------------------------------------------------------
+# Free-from qualifiers: each neutralises the listed diets for the next match only.
+# There is deliberately no egg_free qualifier (egg is not a diet of its own).
+# ---------------------------------------------------------------------------------------------------
+
+[qualifiers]
+gluten_free = ["gluten_free"]
+dairy_free = ["dairy_free"]
+non_dairy = ["dairy_free"]
+nut_free = ["nut_free"]
+meatless = ["vegetarian"]
+vegan = ["vegan", "vegetarian", "dairy_free"]
+plant_based = ["vegan", "vegetarian", "dairy_free"]
+
+# ---------------------------------------------------------------------------------------------------
+# Directions measurement: role cues and verb tokens (DP-008, spec Story 3)
+# ---------------------------------------------------------------------------------------------------
+
+[directions]
+role_cues = [
+    "serve with", "serve over", "serve on", "served with", "garnish", "top with", "topped with", "sprinkle with",
+    "optional", "if desired", "variation", "may add", "grease and flour", "butter a", "flour a", "greased",
+    "floured", "serve in", "on top", "top each", "if you", "can be used", "you can add", "ive used",
+]
+# Only "cream": "butter a pan" and "flour a board" are real uses (pan preparation, DP-008).
+verb_tokens = ["cream"]
