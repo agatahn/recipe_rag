@@ -1708,7 +1708,7 @@ plant_based = ["vegan", "vegetarian", "dairy_free"]
 role_cues = [
     "serve with", "serve over", "serve on", "served with", "garnish", "top with", "topped with", "sprinkle with",
     "optional", "if desired", "variation", "may add", "grease and flour", "butter a", "flour a", "greased",
-    "floured", "to taste",
+    "floured",
 ]
 # Only "cream": "butter a pan" and "flour a board" are real uses (pan preparation, DP-008).
 verb_tokens = ["cream"]

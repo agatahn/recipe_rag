@@ -4,8 +4,13 @@ import json
 from dataclasses import asdict
 
 from recipes_rag.dictionary import Dictionary, match_line
-from recipes_rag.dictionary.model import LineResult, RecipeTags
-from recipes_rag.dictionary.reports import build_coverage_report, render_coverage_markdown
+from recipes_rag.dictionary.model import Diet, DirectionMention, LineResult, RecipeTags
+from recipes_rag.dictionary.reports import (
+    build_coverage_report,
+    build_directions_report,
+    render_coverage_markdown,
+    render_directions_markdown,
+)
 from recipes_rag.dictionary.tagging import tag_lines
 
 Item = tuple[RecipeTags, list[LineResult]]
@@ -84,3 +89,100 @@ def test_markdown_contains_each_section(small_dictionary: Dictionary) -> None:
     ):
         assert heading in text
     assert "dragon fruit" in text
+
+
+def mention(recipe_id: int, step: int, diet: Diet, line: str, cue: str | None = None) -> DirectionMention:
+    return DirectionMention(
+        recipe_id=recipe_id,
+        diet=diet,
+        step_index=step,
+        line=line,
+        role="serving_or_variant" if cue else "main",
+        cue=cue,
+    )
+
+
+def direction_entries() -> list[tuple[frozenset[Diet], list[DirectionMention]]]:
+    both = frozenset({Diet.GLUTEN_FREE, Diet.DAIRY_FREE})
+    return [
+        (
+            both,
+            [
+                mention(1, 0, Diet.GLUTEN_FREE, "Serve with crackers.", "serve with"),
+                mention(1, 1, Diet.DAIRY_FREE, "Add butter."),
+            ],
+        ),
+        (frozenset({Diet.GLUTEN_FREE}), []),
+        (
+            frozenset({Diet.DAIRY_FREE}),
+            [
+                mention(3, 0, Diet.DAIRY_FREE, "Butter a dish.", "butter a"),
+                mention(3, 1, Diet.DAIRY_FREE, "Stir in butter."),
+            ],
+        ),
+    ]
+
+
+def diet_row(report, diet: str):
+    return next(row for row in report.per_diet if row.diet == diet)
+
+
+def test_directions_report_counts_recipes_and_roles_per_diet() -> None:
+    report = build_directions_report(direction_entries())
+    gluten = diet_row(report, "gluten_free")
+    assert (gluten.tagged_recipes, gluten.recipes_with_mentions, gluten.share) == (2, 1, 0.5)
+    assert (gluten.recipes_main, gluten.recipes_serving_or_variant) == (0, 1)
+    dairy = diet_row(report, "dairy_free")
+    assert (dairy.tagged_recipes, dairy.recipes_with_mentions, dairy.share) == (2, 2, 1.0)
+    assert (dairy.recipes_main, dairy.recipes_serving_or_variant) == (2, 0)
+
+
+def test_directions_report_counts_cue_and_default_decisions_per_mention() -> None:
+    report = build_directions_report(direction_entries())
+    dairy = diet_row(report, "dairy_free")
+    assert (dairy.mentions, dairy.mentions_by_cue, dairy.mentions_by_default) == (3, 1, 2)
+    assert dairy.cue_counts == {"butter a": 1}
+    assert diet_row(report, "gluten_free").cue_counts == {"serve with": 1}
+
+
+def test_diets_without_tagged_recipes_have_a_zero_share() -> None:
+    nut = diet_row(build_directions_report(direction_entries()), "nut_free")
+    assert (nut.tagged_recipes, nut.share) == (0, 0.0)
+
+
+def test_examples_are_limited_per_diet_and_role() -> None:
+    many = [mention(1, i, Diet.DAIRY_FREE, f"Add butter {i}.") for i in range(5)]
+    report = build_directions_report([(frozenset({Diet.DAIRY_FREE}), many)])
+    assert diet_row(report, "dairy_free").examples["main"] == (
+        "Add butter 0.",
+        "Add butter 1.",
+        "Add butter 2.",
+    )
+
+
+def test_label_accuracy_compares_step_level_roles() -> None:
+    labels = {(1, 0, "gluten_free"): "serving_or_variant", (1, 1, "dairy_free"): "serving_or_variant"}
+    report = build_directions_report(direction_entries(), labels)
+    assert report.labelled_mentions == 2
+    assert report.label_accuracy == 0.5
+
+
+def test_label_accuracy_is_absent_without_labels() -> None:
+    report = build_directions_report(direction_entries())
+    assert report.label_accuracy is None
+    assert report.labelled_mentions == 0
+
+
+def test_labels_without_a_mention_are_counted_apart() -> None:
+    labels = {(1, 0, "gluten_free"): "serving_or_variant", (99, 0, "vegan"): "main"}
+    report = build_directions_report(direction_entries(), labels)
+    assert (report.labelled_mentions, report.labels_without_mention) == (1, 1)
+    assert report.label_accuracy == 1.0
+
+
+def test_directions_report_is_json_serialisable_and_rendered() -> None:
+    report = build_directions_report(direction_entries(), {(1, 0, "gluten_free"): "serving_or_variant"})
+    assert json.loads(json.dumps(asdict(report)))["per_diet"][0]["diet"]
+    text = render_directions_markdown(report)
+    for expected in ("# Directions measurement", "gluten_free", "Serve with crackers.", "Label accuracy"):
+        assert expected in text

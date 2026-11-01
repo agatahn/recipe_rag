@@ -8,7 +8,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from recipes_rag.dictionary.model import Diet, LineResult, RecipeTags
+from recipes_rag.dictionary.directions import recipe_role
+from recipes_rag.dictionary.model import Diet, DirectionMention, LineResult, RecipeTags, Role
 from recipes_rag.dictionary.normalize import STOPWORDS
 
 DEFAULT_TOP_N = 200
@@ -135,4 +136,146 @@ def write_coverage_report(report: CoverageReport, stats_dir: Path) -> Path:
     )
     markdown = stats_dir / "dictionary_coverage.md"
     markdown.write_text(render_coverage_markdown(report), encoding="utf-8")
+    return markdown
+
+
+# ---------------------------------------------------------------------------------------------------
+# Directions measurement
+# ---------------------------------------------------------------------------------------------------
+
+ROLES: tuple[Role, ...] = ("main", "serving_or_variant")
+DEFAULT_MAX_EXAMPLES = 3
+
+LabelKey = tuple[int, int, str]
+
+
+@dataclass(frozen=True)
+class DietDirections:
+    diet: str
+    tagged_recipes: int
+    recipes_with_mentions: int
+    share: float
+    recipes_main: int
+    recipes_serving_or_variant: int
+    mentions: int
+    mentions_by_cue: int
+    mentions_by_default: int
+    cue_counts: dict[str, int]
+    examples: dict[str, tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class DirectionsReport:
+    per_diet: tuple[DietDirections, ...]
+    labelled_mentions: int
+    labels_without_mention: int
+    label_accuracy: float | None
+
+
+def build_directions_report(
+    entries: Iterable[tuple[frozenset[Diet], Sequence[DirectionMention]]],
+    labels: Mapping[LabelKey, str] | None = None,
+    *,
+    max_examples: int = DEFAULT_MAX_EXAMPLES,
+) -> DirectionsReport:
+    """Aggregate per-recipe (tagged diets, mentions) pairs; role split counts recipes, cues count mentions."""
+    tagged: Counter[str] = Counter()
+    with_mentions: Counter[str] = Counter()
+    recipe_roles: dict[str, Counter[str]] = {str(d): Counter() for d in Diet}
+    mention_counts: dict[str, Counter[str]] = {str(d): Counter() for d in Diet}
+    cue_counts: dict[str, Counter[str]] = {str(d): Counter() for d in Diet}
+    examples: dict[str, dict[str, list[str]]] = {str(d): {role: [] for role in ROLES} for d in Diet}
+    predicted: dict[LabelKey, Role] = {}
+
+    for diets, mentions in entries:
+        tagged.update(str(d) for d in diets)
+        for diet in sorted({m.diet for m in mentions}):
+            key = str(diet)
+            own = [m for m in mentions if m.diet == diet]
+            with_mentions[key] += 1
+            role = recipe_role(own)
+            if role is not None:
+                recipe_roles[key][role] += 1
+            for m in own:
+                mention_counts[key]["total"] += 1
+                mention_counts[key]["cue" if m.cue else "default"] += 1
+                if m.cue:
+                    cue_counts[key][m.cue] += 1
+                if len(examples[key][m.role]) < max_examples:
+                    examples[key][m.role].append(m.line)
+                label_key = (m.recipe_id, m.step_index, key)
+                if predicted.get(label_key) != "main":
+                    predicted[label_key] = m.role
+
+    per_diet = tuple(
+        DietDirections(
+            diet=key,
+            tagged_recipes=tagged[key],
+            recipes_with_mentions=with_mentions[key],
+            share=with_mentions[key] / tagged[key] if tagged[key] else 0.0,
+            recipes_main=recipe_roles[key]["main"],
+            recipes_serving_or_variant=recipe_roles[key]["serving_or_variant"],
+            mentions=mention_counts[key]["total"],
+            mentions_by_cue=mention_counts[key]["cue"],
+            mentions_by_default=mention_counts[key]["default"],
+            cue_counts=dict(sorted(cue_counts[key].items())),
+            examples={role: tuple(lines) for role, lines in examples[key].items()},
+        )
+        for key in sorted(tagged.keys() | {str(d) for d in Diet})
+    )
+    labelled = correct = missing = 0
+    for label_key, label in (labels or {}).items():
+        if label_key in predicted:
+            labelled += 1
+            correct += predicted[label_key] == label
+        else:
+            missing += 1
+    return DirectionsReport(
+        per_diet=per_diet,
+        labelled_mentions=labelled,
+        labels_without_mention=missing,
+        label_accuracy=correct / labelled if labelled else None,
+    )
+
+
+def render_directions_markdown(report: DirectionsReport) -> str:
+    out = ["# Directions measurement", ""]
+    out.append(
+        "| Diet | Tagged recipes | With mentions | Share | Recipes main | Recipes serving/variant "
+        "| Mentions | By cue | By default |"
+    )
+    out.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for row in report.per_diet:
+        out.append(
+            f"| {row.diet} | {row.tagged_recipes} | {row.recipes_with_mentions} | {row.share:.1%} "
+            f"| {row.recipes_main} | {row.recipes_serving_or_variant} | {row.mentions} "
+            f"| {row.mentions_by_cue} | {row.mentions_by_default} |"
+        )
+    for row in report.per_diet:
+        out += ["", f"## {row.diet}", ""]
+        if row.cue_counts:
+            out += _table(("Cue phrase", "Mentions"), _ranked(row.cue_counts))
+            out.append("")
+        for role in ROLES:
+            for line in row.examples[role]:
+                out.append(f"- {role}: {line}")
+    if report.label_accuracy is not None:
+        out += [
+            "",
+            "## Label accuracy",
+            "",
+            f"Label accuracy: {report.label_accuracy:.1%} over {report.labelled_mentions} labelled mentions "
+            f"({report.labels_without_mention} labels had no mention).",
+        ]
+    return "\n".join(out) + "\n"
+
+
+def write_directions_report(report: DirectionsReport, stats_dir: Path) -> Path:
+    """Write `directions_mentions.json` and `.md`; return the Markdown path."""
+    stats_dir.mkdir(parents=True, exist_ok=True)
+    (stats_dir / "directions_mentions.json").write_text(
+        json.dumps(asdict(report), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    markdown = stats_dir / "directions_mentions.md"
+    markdown.write_text(render_directions_markdown(report), encoding="utf-8")
     return markdown

@@ -9,6 +9,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from recipes_rag.dictionary.measure_directions import main as measure_main
 from recipes_rag.dictionary.tag import main as tag_main
 
 SAMPLE_STEM = "recipes_test"
@@ -101,3 +102,83 @@ def test_tag_recipes_fails_on_an_invalid_dictionary(
         run_tag(sample_path, tmp_path / "out", "--dictionary", str(write_dictionary("schema_version = 9")))
         == 1
     )
+
+
+def run_measure(sample: Path, tags: Path, data_dir: Path, *extra: str) -> int:
+    return measure_main(["--sample", str(sample), "--tags", str(tags), "--data-dir", str(data_dir), *extra])
+
+
+@pytest.fixture
+def tagged(sample_path: Path, tmp_path: Path) -> Path:
+    """Tags of the synthetic sample made with the packaged dictionary."""
+    assert run_tag(sample_path, tmp_path / "out") == 0
+    return tmp_path / "out" / "tags" / f"{SAMPLE_STEM}_tags.parquet"
+
+
+def test_measure_directions_writes_report_and_notes(sample_path: Path, tagged: Path, tmp_path: Path) -> None:
+    data_dir = tmp_path / "out"
+    assert run_measure(sample_path, tagged, data_dir) == 0
+
+    notes = pd.read_parquet(data_dir / "stats" / "direction_notes.parquet")
+    assert list(notes.columns) == ["recipe_id", "diet", "step_index", "line", "role", "cue"]
+    assert notes.to_dict("records") == [
+        {
+            "recipe_id": 11,
+            "diet": "gluten_free",
+            "step_index": 0,
+            "line": "Serve with crackers.",
+            "role": "serving_or_variant",
+            "cue": "serve with",
+        }
+    ]
+    report = json.loads((data_dir / "stats" / "directions_mentions.json").read_text(encoding="utf-8"))
+    assert {row["diet"] for row in report["per_diet"]} == {
+        "vegan",
+        "vegetarian",
+        "gluten_free",
+        "dairy_free",
+        "nut_free",
+    }
+    assert report["label_accuracy"] is None
+    assert (data_dir / "stats" / "directions_mentions.md").is_file()
+
+
+def test_measure_directions_never_changes_the_tags(sample_path: Path, tagged: Path, tmp_path: Path) -> None:
+    before = tagged.read_bytes()
+    assert run_measure(sample_path, tagged, tmp_path / "out") == 0
+    assert tagged.read_bytes() == before
+
+
+def test_measure_directions_requests_only_the_needed_columns(
+    sample_path: Path, tagged: Path, tmp_path: Path, spy_read_parquet: list[list[str] | None]
+) -> None:
+    assert run_measure(sample_path, tagged, tmp_path / "out") == 0
+    assert ["id", "directions"] in spy_read_parquet
+    assert all(columns is None or "NER" not in columns for columns in spy_read_parquet)
+
+
+def test_measure_directions_reports_label_accuracy(sample_path: Path, tagged: Path, tmp_path: Path) -> None:
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "recipe_id,step_index,diet,role\n11,0,gluten_free,serving_or_variant\n", encoding="utf-8"
+    )
+    data_dir = tmp_path / "out"
+    assert run_measure(sample_path, tagged, data_dir, "--labels", str(labels)) == 0
+    report = json.loads((data_dir / "stats" / "directions_mentions.json").read_text(encoding="utf-8"))
+    assert report["label_accuracy"] == 1.0
+
+
+def test_measure_directions_skips_a_missing_labels_file(
+    sample_path: Path, tagged: Path, tmp_path: Path
+) -> None:
+    assert run_measure(sample_path, tagged, tmp_path / "out", "--labels", str(tmp_path / "none.csv")) == 0
+
+
+def test_measure_directions_fails_on_a_missing_column(tagged: Path, tmp_path: Path) -> None:
+    bad = tmp_path / "bad.parquet"
+    pd.DataFrame({"id": [10]}).to_parquet(bad, index=False)
+    assert run_measure(bad, tagged, tmp_path / "out") == 1
+
+
+def test_measure_directions_fails_without_tags(sample_path: Path, tmp_path: Path) -> None:
+    assert run_measure(sample_path, tmp_path / "missing.parquet", tmp_path / "out") == 1
