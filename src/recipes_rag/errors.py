@@ -11,3 +11,7 @@ class DownloadError(RecipesRagError):
 
 class DatasetFormatError(RecipesRagError):
     """Input data does not match the expected RecipeNLG layout."""
+
+
+class DictionaryError(RecipesRagError):
+    """The ingredient dictionary file is missing, unreadable or violates a validation rule."""

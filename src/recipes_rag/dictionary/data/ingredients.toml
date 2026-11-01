@@ -1,0 +1,596 @@
+# Ingredient dictionary: the single place for ingredient vocabulary, groups, derived products and diet rules.
+# Format: specs/001-ingredient-dictionary-tags/contracts/dictionary-format.md
+#
+# - A diet tag means "no ingredient line was detected that must violate the diet" (DP-009), never "guaranteed".
+# - Violations are declared on the highest sensible group and inherited by members.
+# - Ambiguous ingredients (unstated variant) are assumed to be the violating variant (DP-009).
+# - Look-alikes (eggplant, cream of tartar, butternut squash) are neutral entries without ancestry.
+
+schema_version = 1
+
+# ---------------------------------------------------------------------------------------------------
+# Diet-deciding groups
+# ---------------------------------------------------------------------------------------------------
+
+[entries.meat]
+group = true
+violates = ["vegetarian", "vegan"]
+
+[entries.poultry]
+group = true
+parents = ["meat"]
+
+[entries.seafood]
+group = true
+violates = ["vegetarian", "vegan"]
+
+[entries.fish]
+group = true
+parents = ["seafood"]
+
+[entries.shellfish]
+group = true
+parents = ["seafood"]
+
+[entries.gelatin]
+violates = ["vegetarian", "vegan"]
+synonyms = ["gelatine", "unflavored gelatin"]
+
+[entries.dairy]
+group = true
+violates = ["dairy_free", "vegan"]
+
+[entries.cheese]
+group = true
+parents = ["dairy"]
+
+[entries.eggs]
+group = true
+violates = ["vegan"]
+
+[entries.honey]
+violates = ["vegan"]
+
+[entries.gluten]
+group = true
+violates = ["gluten_free"]
+
+[entries.nuts]
+group = true
+violates = ["nut_free"]
+synonyms = ["nut", "mixed nuts", "chopped nuts"]
+
+[entries."tree nuts"]
+group = true
+parents = ["nuts"]
+
+# ---------------------------------------------------------------------------------------------------
+# Meat, poultry, fish and seafood
+# ---------------------------------------------------------------------------------------------------
+
+[entries.beef]
+parents = ["meat"]
+synonyms = ["ground beef", "steak", "beef roast", "roast beef", "sirloin", "hamburger", "ground chuck"]
+
+[entries.pork]
+parents = ["meat"]
+synonyms = ["pork chop", "pork loin", "pork roast", "ground pork"]
+
+[entries.bacon]
+parents = ["pork"]
+synonyms = ["bacon bits", "bacon bit"]
+
+[entries.ham]
+parents = ["pork"]
+
+[entries.sausage]
+parents = ["pork"]
+synonyms = ["italian sausage", "pork sausage", "breakfast sausage", "kielbasa"]
+
+[entries.lard]
+parents = ["pork"]
+
+[entries.lamb]
+parents = ["meat"]
+
+[entries.veal]
+parents = ["meat"]
+
+[entries.chicken]
+parents = ["poultry"]
+synonyms = ["chicken breast", "chicken thigh", "chicken leg", "chicken wing", "chicken breast half", "ground chicken"]
+
+[entries.turkey]
+parents = ["poultry"]
+synonyms = ["ground turkey", "turkey breast"]
+
+[entries.duck]
+parents = ["poultry"]
+
+[entries.salmon]
+parents = ["fish"]
+
+[entries.tuna]
+parents = ["fish"]
+
+[entries.cod]
+parents = ["fish"]
+
+[entries.tilapia]
+parents = ["fish"]
+
+[entries.anchovy]
+parents = ["fish"]
+synonyms = ["anchovy fillet", "anchovy paste"]
+
+[entries."fish sauce"]
+derived_from = "fish"
+
+[entries.shrimp]
+parents = ["shellfish"]
+synonyms = ["prawn"]
+
+[entries.crab]
+parents = ["shellfish"]
+synonyms = ["crabmeat", "crab meat"]
+
+[entries.lobster]
+parents = ["shellfish"]
+
+[entries.scallop]
+parents = ["shellfish"]
+
+[entries.clam]
+parents = ["shellfish"]
+
+[entries.oyster]
+parents = ["shellfish"]
+
+[entries.mussel]
+parents = ["shellfish"]
+
+# Derived stocks: DP-009, excluded by their base, not required by it.
+[entries."chicken broth"]
+derived_from = "chicken"
+synonyms = ["chicken stock", "chicken bouillon", "chicken bouillon cube", "chicken base"]
+
+[entries."beef broth"]
+derived_from = "beef"
+synonyms = ["beef stock", "beef bouillon", "beef bouillon cube", "beef consomme"]
+
+# Ambiguous: variant unstated, assume it violates (DP-009). Safe variants below win by longest match.
+[entries.broth]
+violates = ["vegetarian", "vegan"]
+synonyms = ["stock", "bouillon", "bouillon cube", "consomme"]
+
+[entries."vegetable broth"]
+synonyms = ["vegetable stock", "vegetable bouillon", "veggie broth", "vegetable bouillon cube"]
+
+[entries."worcestershire sauce"]
+violates = ["vegetarian", "vegan"]
+synonyms = ["worchestershire sauce"]
+
+# ---------------------------------------------------------------------------------------------------
+# Dairy and eggs
+# ---------------------------------------------------------------------------------------------------
+
+[entries.milk]
+parents = ["dairy"]
+synonyms = ["whole milk", "skim milk", "lowfat milk", "low fat milk", "2% milk", "evaporated milk", "powdered milk", "dry milk", "milk powder"]
+
+[entries.buttermilk]
+parents = ["dairy"]
+
+[entries.butter]
+parents = ["dairy"]
+synonyms = ["unsalted butter", "salted butter", "stick butter"]
+
+[entries.cream]
+parents = ["dairy"]
+synonyms = ["heavy cream", "heavy whipping cream", "whipping cream", "light cream", "half and half", "whipped cream", "single cream", "double cream"]
+
+[entries."sour cream"]
+parents = ["dairy"]
+
+[entries.yogurt]
+parents = ["dairy"]
+synonyms = ["yoghurt", "greek yogurt", "plain yogurt"]
+
+[entries."condensed milk"]
+parents = ["dairy"]
+synonyms = ["sweetened condensed milk"]
+
+[entries."ice cream"]
+parents = ["dairy"]
+
+[entries.whey]
+parents = ["dairy"]
+
+[entries.ghee]
+parents = ["dairy"]
+
+[entries."cream cheese"]
+parents = ["cheese"]
+
+[entries.cheddar]
+parents = ["cheese"]
+synonyms = ["cheddar cheese", "sharp cheddar", "sharp cheddar cheese"]
+
+[entries.mozzarella]
+parents = ["cheese"]
+synonyms = ["mozzarella cheese"]
+
+[entries.parmesan]
+parents = ["cheese"]
+synonyms = ["parmesan cheese", "parmigiano reggiano", "grated parmesan"]
+
+[entries."cottage cheese"]
+parents = ["cheese"]
+
+[entries."ricotta"]
+parents = ["cheese"]
+synonyms = ["ricotta cheese"]
+
+[entries.egg]
+parents = ["eggs"]
+synonyms = ["large egg", "whole egg"]
+
+[entries."egg white"]
+parents = ["egg"]
+synonyms = ["egg whites"]
+
+[entries."egg yolk"]
+parents = ["egg"]
+synonyms = ["egg yolks"]
+
+[entries.mayonnaise]
+derived_from = "egg"
+synonyms = ["mayo", "miracle whip"]
+
+[entries."egg noodles"]
+derived_from = "egg"
+parents = ["pasta"]
+
+# Ambiguous: assume the milk variant (DP-009).
+[entries.chocolate]
+violates = ["dairy_free", "vegan"]
+synonyms = ["chocolate chips", "chocolate chip", "semisweet chocolate", "milk chocolate", "dark chocolate", "baking chocolate", "white chocolate"]
+
+# Ambiguous: assume butter-based spread (DP-009).
+[entries.margarine]
+violates = ["dairy_free", "vegan"]
+synonyms = ["oleo"]
+
+[entries.pesto]
+violates = ["dairy_free", "vegan", "nut_free"]
+
+# ---------------------------------------------------------------------------------------------------
+# Gluten sources (DP-009 and plan section 4: plain flour is wheat, soy sauce contains gluten)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.flour]
+parents = ["gluten"]
+synonyms = ["all purpose flour", "plain flour", "bread flour", "cake flour", "self rising flour", "self raising flour", "wheat flour", "whole wheat flour", "unbleached flour", "white flour"]
+
+[entries.wheat]
+parents = ["gluten"]
+synonyms = ["wheat germ", "wheat bran", "bulgur", "semolina", "farina"]
+
+[entries.barley]
+parents = ["gluten"]
+
+[entries.rye]
+parents = ["gluten"]
+synonyms = ["rye flour"]
+
+[entries.couscous]
+parents = ["gluten"]
+
+[entries.seitan]
+parents = ["gluten"]
+
+[entries.beer]
+parents = ["gluten"]
+
+[entries."soy sauce"]
+parents = ["gluten"]
+synonyms = ["shoyu"]
+
+[entries.bread]
+parents = ["gluten"]
+synonyms = ["white bread", "whole wheat bread", "french bread", "italian bread", "hamburger bun", "hot dog bun", "bun", "roll", "biscuit"]
+
+[entries."bread crumbs"]
+parents = ["bread"]
+synonyms = ["breadcrumbs", "bread crumb", "panko", "cracker crumbs", "graham cracker crumbs"]
+
+[entries.pasta]
+parents = ["gluten"]
+synonyms = ["spaghetti", "macaroni", "noodle", "penne", "linguine", "fettuccine", "lasagna noodles", "rotini", "angel hair"]
+
+[entries.tortilla]
+parents = ["gluten"]
+synonyms = ["flour tortilla"]
+
+[entries.crackers]
+parents = ["gluten"]
+synonyms = ["cracker", "saltines", "graham crackers", "ritz crackers"]
+
+[entries."cake mix"]
+parents = ["gluten"]
+synonyms = ["brownie mix", "biscuit mix", "bisquick", "muffin mix", "pancake mix"]
+
+[entries."pie crust"]
+parents = ["gluten"]
+synonyms = ["pastry", "puff pastry", "phyllo dough", "pizza dough", "pie shell", "refrigerated pie crust"]
+
+# Neutral grain look-alikes (oats are assumed gluten-free, see assumptions in the spec).
+[entries.oats]
+synonyms = ["rolled oats", "quick oats", "old fashioned oats", "oatmeal", "quick cooking oats"]
+
+[entries."corn tortilla"]
+
+[entries.cornstarch]
+synonyms = ["corn starch", "cornflour"]
+
+[entries.cornmeal]
+
+[entries."rice flour"]
+
+[entries.rice]
+synonyms = ["white rice", "brown rice", "long grain rice", "cooked rice", "basmati rice"]
+
+# ---------------------------------------------------------------------------------------------------
+# Nuts (DP-009: coconut is not a nut; peanuts count as nuts, plan section 4)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.almond]
+parents = ["tree nuts"]
+synonyms = ["sliced almonds", "slivered almonds", "almond extract", "almond flour", "almond meal"]
+
+[entries."almond milk"]
+parents = ["almond"]
+
+[entries."almond butter"]
+parents = ["almond"]
+
+[entries.walnut]
+parents = ["tree nuts"]
+synonyms = ["walnut halves", "walnut pieces", "walnut oil"]
+
+[entries.pecan]
+parents = ["tree nuts"]
+synonyms = ["pecan halves", "pecan pieces"]
+
+[entries.cashew]
+parents = ["tree nuts"]
+synonyms = ["cashew butter", "cashew milk"]
+
+[entries.pistachio]
+parents = ["tree nuts"]
+
+[entries.hazelnut]
+parents = ["tree nuts"]
+synonyms = ["filbert", "hazelnut spread"]
+
+[entries.macadamia]
+parents = ["tree nuts"]
+synonyms = ["macadamia nut"]
+
+[entries."pine nut"]
+parents = ["tree nuts"]
+synonyms = ["pignoli"]
+
+[entries.chestnut]
+parents = ["tree nuts"]
+
+[entries.nutella]
+parents = ["hazelnut"]
+violates = ["dairy_free", "vegan"]
+
+[entries.peanut]
+parents = ["nuts"]
+synonyms = ["peanut oil", "roasted peanuts"]
+
+[entries."peanut butter"]
+parents = ["peanut"]
+synonyms = ["creamy peanut butter", "crunchy peanut butter", "chunky peanut butter"]
+
+# ---------------------------------------------------------------------------------------------------
+# Look-alikes that must NOT inherit from the entries they resemble (plan section 4)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.eggplant]
+synonyms = ["aubergine"]
+
+[entries."butternut squash"]
+
+[entries."cream of tartar"]
+
+[entries."walnut sized"]
+synonyms = ["size of a walnut", "size of walnuts", "walnut size"]
+
+[entries."water chestnut"]
+
+[entries."apple butter"]
+
+[entries."cocoa butter"]
+
+[entries."butter bean"]
+synonyms = ["butter beans"]
+
+[entries."butter lettuce"]
+
+# DP-009: coconut is neither a nut nor dairy.
+[entries.coconut]
+synonyms = ["coconut milk", "coconut cream", "cream of coconut", "shredded coconut", "flaked coconut", "coconut flakes", "coconut oil", "coconut flour", "sweetened flaked coconut"]
+
+[entries."soy milk"]
+synonyms = ["soymilk", "rice milk", "oat milk"]
+
+# ---------------------------------------------------------------------------------------------------
+# Common neutral ingredients (the vocabulary grows from corpus frequencies, see the coverage report)
+# ---------------------------------------------------------------------------------------------------
+
+[entries.onion]
+synonyms = ["yellow onion", "white onion", "red onion", "sweet onion", "green onion", "scallion", "spring onion", "shallot"]
+
+[entries."onion powder"]
+derived_from = "onion"
+synonyms = ["onion salt", "dried onion", "onion flakes", "minced onion", "dried minced onion"]
+
+[entries.garlic]
+synonyms = ["garlic clove", "garlic cloves", "clove garlic", "cloves garlic", "minced garlic"]
+
+[entries."garlic powder"]
+derived_from = "garlic"
+synonyms = ["garlic salt"]
+
+[entries.mushroom]
+synonyms = ["button mushroom", "portobello mushroom", "cremini mushroom", "shiitake mushroom"]
+
+[entries.tomato]
+irregular_plurals = ["tomatoes"]
+synonyms = ["roma tomato", "cherry tomato", "plum tomato", "diced tomatoes", "crushed tomatoes", "tomato sauce", "tomato paste", "tomato puree"]
+
+[entries.potato]
+irregular_plurals = ["potatoes"]
+synonyms = ["russet potato", "red potato", "sweet potato", "yukon gold potato"]
+
+[entries.carrot]
+[entries.celery]
+[entries.spinach]
+[entries.lettuce]
+[entries.cucumber]
+[entries.zucchini]
+synonyms = ["courgette"]
+
+[entries."bell pepper"]
+synonyms = ["green pepper", "red pepper", "green bell pepper", "red bell pepper", "sweet pepper"]
+
+[entries.broccoli]
+[entries.cauliflower]
+[entries.cabbage]
+[entries.corn]
+[entries.peas]
+[entries."green beans"]
+[entries.apple]
+[entries.banana]
+[entries.lemon]
+synonyms = ["lemon juice", "lemon zest", "lemon peel"]
+
+[entries.lime]
+synonyms = ["lime juice"]
+
+[entries.orange]
+synonyms = ["orange juice", "orange zest"]
+
+[entries.raisin]
+[entries.cranberry]
+[entries.strawberry]
+[entries.blueberry]
+[entries.pineapple]
+
+[entries.salt]
+synonyms = ["kosher salt", "sea salt", "table salt"]
+
+[entries.pepper]
+synonyms = ["black pepper", "ground pepper", "ground black pepper", "white pepper", "cayenne pepper", "cayenne", "red pepper flakes", "crushed red pepper"]
+
+[entries.sugar]
+synonyms = ["white sugar", "granulated sugar", "brown sugar", "light brown sugar", "dark brown sugar", "powdered sugar", "confectioners sugar", "icing sugar", "caster sugar", "superfine sugar"]
+
+[entries."maple syrup"]
+[entries.molasses]
+[entries.vanilla]
+synonyms = ["vanilla extract", "vanilla bean", "pure vanilla extract"]
+
+[entries."baking powder"]
+[entries."baking soda"]
+synonyms = ["bicarbonate of soda"]
+
+[entries.yeast]
+synonyms = ["active dry yeast", "dry yeast", "instant yeast"]
+
+[entries.cinnamon]
+synonyms = ["ground cinnamon", "cinnamon stick"]
+
+[entries.nutmeg]
+[entries.ginger]
+synonyms = ["fresh ginger", "ground ginger", "ginger root"]
+
+[entries.paprika]
+[entries.cumin]
+[entries."chili powder"]
+synonyms = ["chile powder"]
+
+[entries.oregano]
+[entries.basil]
+[entries.thyme]
+[entries.parsley]
+synonyms = ["fresh parsley", "flat leaf parsley"]
+
+[entries.cilantro]
+synonyms = ["fresh cilantro", "coriander leaves"]
+
+[entries.rosemary]
+[entries.sage]
+[entries.dill]
+[entries.mustard]
+synonyms = ["dijon mustard", "dry mustard", "yellow mustard", "prepared mustard"]
+
+[entries.ketchup]
+synonyms = ["catsup"]
+
+[entries.vinegar]
+synonyms = ["white vinegar", "apple cider vinegar", "cider vinegar", "red wine vinegar", "balsamic vinegar", "rice vinegar"]
+
+[entries.wine]
+synonyms = ["white wine", "red wine", "dry white wine", "dry red wine"]
+
+[entries.water]
+synonyms = ["cold water", "hot water", "warm water", "boiling water", "ice water", "ice"]
+
+[entries."olive oil"]
+synonyms = ["extra virgin olive oil", "virgin olive oil"]
+
+[entries."vegetable oil"]
+synonyms = ["canola oil", "cooking oil", "salad oil", "corn oil", "sunflower oil", "safflower oil", "oil"]
+
+[entries.shortening]
+synonyms = ["vegetable shortening", "crisco"]
+
+[entries.cocoa]
+synonyms = ["cocoa powder", "unsweetened cocoa", "unsweetened cocoa powder", "baking cocoa"]
+
+[entries.beans]
+synonyms = ["black beans", "kidney beans", "pinto beans", "white beans", "navy beans", "cannellini beans", "chickpeas", "garbanzo beans", "lentils"]
+
+[entries.tofu]
+
+# ---------------------------------------------------------------------------------------------------
+# Free-from qualifiers: each neutralises the listed diets for the next match only.
+# There is deliberately no egg_free qualifier (egg is not a diet of its own).
+# ---------------------------------------------------------------------------------------------------
+
+[qualifiers]
+gluten_free = ["gluten_free"]
+dairy_free = ["dairy_free"]
+non_dairy = ["dairy_free"]
+nut_free = ["nut_free"]
+meatless = ["vegetarian"]
+vegan = ["vegan", "vegetarian", "dairy_free"]
+plant_based = ["vegan", "vegetarian", "dairy_free"]
+
+# ---------------------------------------------------------------------------------------------------
+# Directions measurement: role cues and verb tokens (DP-008, spec Story 3)
+# ---------------------------------------------------------------------------------------------------
+
+[directions]
+role_cues = [
+    "serve with", "serve over", "serve on", "served with", "garnish", "top with", "topped with", "sprinkle with",
+    "optional", "if desired", "variation", "may add", "grease and flour", "butter a", "flour a", "greased",
+    "floured", "to taste",
+]
+# Only "cream": "butter a pan" and "flour a board" are real uses (pan preparation, DP-008).
+verb_tokens = ["cream"]
