@@ -48,6 +48,15 @@ CASES: list[tuple[str, list[str], frozenset[Diet]]] = [
     ("1 tsp onion powder", ["onion powder"], NO_VIOLATION),
     ("4 cups chicken broth", ["chicken broth"], MEAT),
     ("1 cup mayonnaise", ["mayonnaise"], frozenset({Diet.VEGAN})),
+    # Found by reviewing frequent corpus lines: hidden gluten and dairy, and look-alike seasonings
+    ("1 envelope dry onion soup mix", ["onion soup mix"], GLUTEN),
+    ("1 can condensed tomato soup", ["tomato soup"], GLUTEN),
+    ("1 can cream of mushroom soup", ["cream of mushroom soup"], DAIRY | GLUTEN),
+    ("1 can mushroom soup", ["mushroom soup"], DAIRY | GLUTEN),
+    ("1 box yellow cake mix", ["cake mix"], GLUTEN),
+    ("1 graham cracker crust", ["pie crust"], GLUTEN),
+    ("2 tsp seafood seasoning", ["seafood seasoning"], NO_VIOLATION),
+    ("1 tbsp steak seasoning", ["steak seasoning"], NO_VIOLATION),
     # Alternatives: violated only if every alternative violates
     ("1 cup milk or almond milk", ["milk", "almond milk"], NO_VIOLATION),
     ("1/2 cup butter or margarine", ["butter", "margarine"], DAIRY),
