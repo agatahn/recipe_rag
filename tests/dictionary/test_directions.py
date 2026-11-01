@@ -64,6 +64,11 @@ def test_cue_inside_a_parenthetical_counts(packaged_dictionary: Dictionary) -> N
     assert (mention.role, mention.cue) == ("serving_or_variant", "optional")
 
 
+def test_verbs_and_equipment_are_not_ingredients(packaged_dictionary: Dictionary) -> None:
+    step = "Roll dough into balls and place on a cookie sheet."
+    assert mentions([step], GF, packaged_dictionary) == []
+
+
 def test_walnut_sized_is_not_a_nut(packaged_dictionary: Dictionary) -> None:
     assert mentions(["Form walnut-sized balls."], NF, packaged_dictionary) == []
 

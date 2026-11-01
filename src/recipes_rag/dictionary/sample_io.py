@@ -26,7 +26,7 @@ def read_sample_columns(path: Path, columns: Sequence[str], *, what: str = "samp
 
 
 LABEL_COLUMNS = ("recipe_id", "step_index", "diet", "role")
-LABEL_ROLES = frozenset({"main", "serving_or_variant"})
+LABEL_ROLES = frozenset({"main", "serving_or_variant", "not_an_ingredient"})
 
 
 def read_labels(path: Path) -> dict[tuple[int, int, str], str]:

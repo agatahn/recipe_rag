@@ -180,6 +180,16 @@ def test_labels_without_a_mention_are_counted_apart() -> None:
     assert report.label_accuracy == 1.0
 
 
+def test_not_an_ingredient_labels_are_counted_apart_from_role_accuracy() -> None:
+    labels = {
+        (1, 0, "gluten_free"): "serving_or_variant",
+        (1, 1, "dairy_free"): "not_an_ingredient",
+    }
+    report = build_directions_report(direction_entries(), labels)
+    assert (report.labelled_mentions, report.labelled_false_positives) == (1, 1)
+    assert report.label_accuracy == 1.0
+
+
 def test_directions_report_is_json_serialisable_and_rendered() -> None:
     report = build_directions_report(direction_entries(), {(1, 0, "gluten_free"): "serving_or_variant"})
     assert json.loads(json.dumps(asdict(report)))["per_diet"][0]["diet"]

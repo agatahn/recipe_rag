@@ -145,6 +145,8 @@ def write_coverage_report(report: CoverageReport, stats_dir: Path) -> Path:
 
 ROLES: tuple[Role, ...] = ("main", "serving_or_variant")
 DEFAULT_MAX_EXAMPLES = 3
+# Label for a match that is not an ingredient mention at all (a dictionary false positive).
+NOT_AN_INGREDIENT = "not_an_ingredient"
 
 LabelKey = tuple[int, int, str]
 
@@ -168,6 +170,7 @@ class DietDirections:
 class DirectionsReport:
     per_diet: tuple[DietDirections, ...]
     labelled_mentions: int
+    labelled_false_positives: int
     labels_without_mention: int
     label_accuracy: float | None
 
@@ -223,16 +226,19 @@ def build_directions_report(
         )
         for key in sorted(tagged.keys() | {str(d) for d in Diet})
     )
-    labelled = correct = missing = 0
+    labelled = false_positives = correct = missing = 0
     for label_key, label in (labels or {}).items():
-        if label_key in predicted:
+        if label_key not in predicted:
+            missing += 1
+        elif label == NOT_AN_INGREDIENT:
+            false_positives += 1
+        else:
             labelled += 1
             correct += predicted[label_key] == label
-        else:
-            missing += 1
     return DirectionsReport(
         per_diet=per_diet,
         labelled_mentions=labelled,
+        labelled_false_positives=false_positives,
         labels_without_mention=missing,
         label_accuracy=correct / labelled if labelled else None,
     )
@@ -264,8 +270,9 @@ def render_directions_markdown(report: DirectionsReport) -> str:
             "",
             "## Label accuracy",
             "",
-            f"Label accuracy: {report.label_accuracy:.1%} over {report.labelled_mentions} labelled mentions "
-            f"({report.labels_without_mention} labels had no mention).",
+            f"Label accuracy: {report.label_accuracy:.1%} over {report.labelled_mentions} role-labelled "
+            f"mentions; {report.labelled_false_positives} labelled mentions were not ingredients; "
+            f"{report.labels_without_mention} labels had no mention.",
         ]
     return "\n".join(out) + "\n"
 

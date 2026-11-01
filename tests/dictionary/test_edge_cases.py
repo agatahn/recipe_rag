@@ -57,6 +57,13 @@ CASES: list[tuple[str, list[str], frozenset[Diet]]] = [
     ("1 graham cracker crust", ["pie crust"], GLUTEN),
     ("2 tsp seafood seasoning", ["seafood seasoning"], NO_VIOLATION),
     ("1 tbsp steak seasoning", ["steak seasoning"], NO_VIOLATION),
+    # Found by reading the directions measurement: verbs, equipment and size comparisons
+    ("Roll into balls", [], NO_VIOLATION),
+    ("Place on a cookie sheet", ["cookie sheet"], NO_VIOLATION),
+    ("Pour into a muffin pan", ["muffin pan"], NO_VIOLATION),
+    ("Slice with a bread knife", ["bread knife"], NO_VIOLATION),
+    ("2 dinner rolls", ["bread"], GLUTEN),
+    ("add a lump of butter, size of walnut", ["butter", "walnut sized"], DAIRY),
     # Alternatives: violated only if every alternative violates
     ("1 cup milk or almond milk", ["milk", "almond milk"], NO_VIOLATION),
     ("1/2 cup butter or margarine", ["butter", "margarine"], DAIRY),

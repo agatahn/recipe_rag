@@ -294,7 +294,7 @@ synonyms = ["shoyu", "soya sauce"]
 
 [entries.bread]
 parents = ["gluten"]
-synonyms = ["white bread", "whole wheat bread", "french bread", "italian bread", "hamburger bun", "hot dog bun", "bun", "roll", "biscuit"]
+synonyms = ["white bread", "whole wheat bread", "french bread", "italian bread", "hamburger bun", "hot dog bun", "bun", "dinner roll", "crescent roll", "biscuit"]
 
 [entries."bread crumbs"]
 parents = ["bread"]
@@ -404,7 +404,7 @@ synonyms = ["aubergine"]
 [entries."cream of tartar"]
 
 [entries."walnut sized"]
-synonyms = ["size of a walnut", "size of walnuts", "walnut size"]
+synonyms = ["size of a walnut", "size of walnut", "size of walnuts", "walnut size"]
 
 [entries."water chestnut"]
 
@@ -1498,9 +1498,6 @@ synonyms = ["crawfish tails"]
 [entries.cupcake]
 violates = ["gluten_free", "vegan"]
 
-[entries.dough]
-violates = ["gluten_free", "vegan"]
-
 [entries."baking mix"]
 parents = ["gluten"]
 synonyms = ["biscuit baking mix", "jiffy baking mix"]
@@ -1685,6 +1682,50 @@ synonyms = ["dry onion soup mix", "lipton onion soup mix", "onion soup"]
 [entries."steak seasoning"]
 
 [entries."chicken seasoning"]
+
+# ---------------------------------------------------------------------------------------------------
+# Kitchen equipment named after an ingredient: neutral look-alikes (found in the directions measurement)
+# ---------------------------------------------------------------------------------------------------
+
+[entries."cookie sheet"]
+
+[entries."cookie cutter"]
+
+[entries."cookie press"]
+
+[entries."cookie pan"]
+
+[entries."muffin pan"]
+
+[entries."muffin tin"]
+
+[entries."cupcake liners"]
+
+[entries."cupcake wrappers"]
+
+[entries."cupcake pan"]
+
+[entries."cake pan"]
+
+[entries."cake plate"]
+
+[entries."cake stand"]
+
+[entries."cake rack"]
+
+[entries."cake tester"]
+
+[entries."bread pan"]
+
+[entries."bread machine"]
+
+[entries."bread board"]
+
+[entries."bread knife"]
+
+[entries."butter knife"]
+
+[entries."butter dish"]
 
 # ---------------------------------------------------------------------------------------------------
 # Free-from qualifiers: each neutralises the listed diets for the next match only.
