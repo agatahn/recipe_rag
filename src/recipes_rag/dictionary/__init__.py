@@ -9,6 +9,7 @@ from recipes_rag.dictionary.model import (
     LineResult,
     Match,
 )
+from recipes_rag.dictionary.tagging import tag_recipe
 
 __all__ = [
     "Dictionary",
@@ -19,4 +20,5 @@ __all__ = [
     "load_dictionary",
     "match_line",
     "resolve_name",
+    "tag_recipe",
 ]

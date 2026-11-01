@@ -137,6 +137,11 @@ def _complete_entries(declared: Mapping[str, Entry]) -> dict[str, Entry]:
             base = resolved[entry.derived_from]
             base_terms = {base.name, *base.ancestors, *base.base_terms}
             violations |= base.effective_violations
+        if Diet.VEGAN not in violations and violations & {Diet.VEGETARIAN, Diet.DAIRY_FREE}:
+            raise DictionaryError(
+                f"entry {name!r}: vegan must be stricter than vegetarian and dairy_free "
+                "(an entry that violates one of them must violate vegan)"
+            )
         completed[name] = Entry(
             name=entry.name,
             synonyms=entry.synonyms,

@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 prepare-data = "recipes_rag.data.prepare:main"
+tag-recipes = "recipes_rag.dictionary.tag:main"
 
 [build-system]
 requires = ["hatchling"]

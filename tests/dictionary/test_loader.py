@@ -101,6 +101,11 @@ def test_generated_plural_yields_to_an_explicit_form_of_another_entry(
         ('vegan = ["vegan", "vegetarian", "dairy_free"]', 'vegan = ["keto"]', "keto"),
         ('synonyms = ["aubergine"]', 'synonyms = ["aubergine"]\ncolour = "purple"', "colour"),
         ('synonyms = ["aubergine"]', 'synonyms = ["salt or pepper"]', "eggplant"),
+        (
+            'violates = ["vegan"]\n\n[entries.eggplant]',
+            'violates = ["vegetarian"]\n\n[entries.eggplant]',
+            "stricter",
+        ),
         ("schema_version = 1", "schema_version = 2", "schema_version"),
         ('verb_tokens = ["cream"]', "verb_tokens = []", "verb_tokens"),
         ('role_cues = ["serve with", "butter a", "optional"]', 'role_cues = "serve with"', "role_cues"),

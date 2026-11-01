@@ -44,10 +44,6 @@ violates = ["dairy_free", "vegan"]
 group = true
 parents = ["dairy"]
 
-[entries.eggs]
-group = true
-violates = ["vegan"]
-
 [entries.honey]
 violates = ["vegan"]
 
@@ -232,7 +228,7 @@ parents = ["cheese"]
 synonyms = ["ricotta cheese"]
 
 [entries.egg]
-parents = ["eggs"]
+violates = ["vegan"]
 synonyms = ["large egg", "whole egg"]
 
 [entries."egg white"]
