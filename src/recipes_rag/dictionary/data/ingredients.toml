@@ -94,7 +94,12 @@ parents = ["meat"]
 
 [entries.chicken]
 parents = ["poultry"]
-synonyms = ["chicken breast", "chicken thigh", "chicken leg", "chicken wing", "chicken breast half", "ground chicken"]
+synonyms = ["chicken breast", "chicken thigh", "chicken leg", "chicken wing", "chicken breast half", "ground chicken", "fryer", "fryer chicken", "frying chicken"]
+
+# Bare cuts ("legs, thighs and breasts", "drumsticks"): the animal is not named, but every such cut is meat.
+[entries."meat cut"]
+parents = ["meat"]
+synonyms = ["leg", "thigh", "breast", "drumstick", "wing"]
 
 [entries.turkey]
 parents = ["poultry"]

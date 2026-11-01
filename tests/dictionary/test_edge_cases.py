@@ -64,6 +64,16 @@ CASES: list[tuple[str, list[str], frozenset[Diet]]] = [
     ("Slice with a bread knife", ["bread knife"], NO_VIOLATION),
     ("2 dinner rolls", ["bread"], GLUTEN),
     ("add a lump of butter, size of walnut", ["butter", "walnut sized"], DAIRY),
+    # Found by reviewing a recipe tagged vegan despite a chicken line: bare poultry cuts and "fryer"
+    ("1 fryer, cut up", ["chicken"], MEAT),
+    ("4 chicken breasts", ["chicken"], MEAT),
+    ("2 lbs. thighs", ["meat cut"], MEAT),
+    ("6 drumsticks", ["meat cut"], MEAT),
+    (
+        "1 fryer or equivalent legs, thighs and breasts, boiled and deboned.",
+        ["chicken", "meat cut", "meat cut", "meat cut"],
+        MEAT,
+    ),
     # Alternatives: violated only if every alternative violates
     ("1 cup milk or almond milk", ["milk", "almond milk"], NO_VIOLATION),
     ("1/2 cup butter or margarine", ["butter", "margarine"], DAIRY),
