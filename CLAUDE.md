@@ -4,7 +4,7 @@ RAG over recipes with hard constraints (diets, excluded/required ingredients). T
 
 ## Language
 
-- **Everything code-related is in English**: identifiers (variables, functions, classes, modules), docstrings, comments, log messages, exception messages, CLI help text, test names, SQL comments, config files, generated reports, commit messages.
+- **Everything code-related is in English**: identifiers (variables, functions, classes, modules), docstrings, comments, log messages, exception messages, CLI help text, test names, SQL comments, config files, generated reports, commit messages, Spec Kit artifacts in `specs/`.
 - Conversation with the user and project documents in `docs/` are in Polish.
 
 ## Commits
@@ -31,26 +31,22 @@ Kaggle credentials go in `.env` (see `.env.example`).
 - `src/recipes_rag/data/`: download, stratified sampling, stats; entry point `prepare.py`
 - `tests/` mirrors `src/recipes_rag/`
 - `data/` (gitignored): `raw/`, `sample/*.parquet`, `stats/`
+- `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block
+- `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills
 
 Planned packages (see plan, section 9): `dictionary/`, `core/`, `variants/`, `eval/`, `mcp_server.py`.
 
-## Design rules that must not be broken
+## Constitution
 
-- The system sees only recipe text (title, ingredient lines, directions). The RecipeNLG `NER` column is **evaluation-only** and must never be used by system code (it lives in the `eval` schema).
-- System tags (`ingredient_terms`, `diets`) come from our own dictionary applied to raw ingredient lines.
-- Diet tags mean "no violating ingredient detected", not "guaranteed".
-- Shared logic lives in `core/`; the MCP server and variants are thin wrappers so variants are compared fairly.
-- Contradiction detection (e.g. vegan + required egg) is pure code over the dictionary in `core/`, runs after the parser and before search, and returns `status="refused"` without an LLM call.
-- Constraint filtering happens in SQL `WHERE`, before ranking, never in Python after ranking.
-- Evaluation queries are in English (the corpus is English).
+Non-negotiable design rules, data licensing and the development workflow live in the constitution; it takes precedence over the rest of this file:
 
-## Data and licensing
+@.specify/memory/constitution.md
 
-RecipeNLG is research-licensed: commit only code, metrics and single examples, never data files.
+## Workflow (Spec Kit)
+
+Each remaining block of [docs/plan.md](docs/plan.md) is one feature: `/speckit-specify` (creates the branch and `specs/NNN-<slug>/`) → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement` → `/speckit-converge`. Add `/speckit-clarify`, `/speckit-checklist` and `/speckit-analyze` for the dictionary and variants blocks. Spec Kit replaces the global planner/PRD step in this repo. Skills run `.specify/scripts/python/` through `.venv`, so `uv sync` first on a fresh clone.
 
 ## Stack and conventions
-
-Add a dependency together with the plan block that needs it, not ahead of time.
 
 - **Configuration:** pydantic-settings in one config module, validated at startup (introduce it with the Bedrock work in block 3; until then `python-dotenv` in entry points). No `os.environ` reads scattered across modules.
 - **Data models:** pydantic at boundaries (LLM structured output, MCP tool inputs/outputs, the variant output contract `{recipe_ids, answer, status}`); `@dataclass(frozen=True)` for internal values.
