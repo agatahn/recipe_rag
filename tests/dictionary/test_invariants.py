@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from recipes_rag.dictionary import Diet, load_dictionary
@@ -44,9 +44,17 @@ def test_vegan_implies_vegetarian_and_dairy_free(recipe: list[str]) -> None:
 
 @given(recipes, lines)
 def test_adding_a_line_never_adds_a_diet(recipe: list[str], extra: str) -> None:
-    before = tag_recipe(1, recipe, DICTIONARY).diets
+    before = tag_recipe(1, recipe, DICTIONARY)
+    assume(before.ingredient_terms)  # a recipe with nothing recognised has no diets yet
     after = tag_recipe(1, [*recipe, extra], DICTIONARY).diets
-    assert after <= before
+    assert after <= before.diets
+
+
+@given(recipes)
+def test_a_recipe_has_diets_only_when_something_was_recognised(recipe: list[str]) -> None:
+    tags = tag_recipe(1, recipe, DICTIONARY)
+    if not tags.ingredient_terms:
+        assert tags.diets == frozenset()
 
 
 @given(recipes)

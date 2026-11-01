@@ -58,9 +58,10 @@ def test_entry_and_diet_counts(small_dictionary: Dictionary) -> None:
     assert report.entry_recipe_counts["flour"] == 1
     assert report.entry_recipe_counts["gluten"] == 1
     assert report.entry_recipe_counts["egg"] == 1
-    assert report.diet_counts["vegetarian"] == 3
-    assert report.diet_counts["gluten_free"] == 2
-    assert report.diet_counts["vegan"] == 1
+    # recipe 2 has no recognised line, so it carries no diet tags
+    assert report.diet_counts["vegetarian"] == 2
+    assert report.diet_counts["gluten_free"] == 1
+    assert report.diet_counts["vegan"] == 0
 
 
 def test_unrecognised_lines_among_the_most_frequent_are_listed(small_dictionary: Dictionary) -> None:

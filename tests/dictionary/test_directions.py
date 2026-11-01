@@ -106,3 +106,23 @@ def test_recipe_role(packaged_dictionary: Dictionary) -> None:
 @pytest.mark.parametrize("steps", [[], [""], ["   "], ["1."]])
 def test_empty_steps_have_no_mentions(steps: list[str], packaged_dictionary: Dictionary) -> None:
     assert mentions(steps, DF, packaged_dictionary) == []
+
+
+# The cue label is the normalised tokens, and "can" is a unit word that normalisation drops.
+@pytest.mark.parametrize(
+    ("step", "diets", "cue"),
+    [
+        ("Serve in shells with lettuce and cheese.", DF, "serve in"),
+        ("Use buttered bread crumbs and toasted almonds on top.", NF, "on top"),
+        ("Top each serving with sour cream.", DF, "top each"),
+        ("If you have no brandy rye would do.", GF, "if you"),
+        ("Can be used as a dressing or pour over chicken.", frozenset({Diet.VEGETARIAN}), "be used"),
+        ("You can add peanut butter for a nuttier taste.", NF, "you add"),
+        ("I've used lemon and almond and they taste great.", NF, "ive used"),
+    ],
+)
+def test_suggestion_phrases_mark_variants(
+    step: str, diets: frozenset[Diet], cue: str, packaged_dictionary: Dictionary
+) -> None:
+    mention = mentions([step], diets, packaged_dictionary)[0]
+    assert (mention.role, mention.cue) == ("serving_or_variant", cue)

@@ -9,7 +9,11 @@ from recipes_rag.dictionary.model import ALL_DIETS, Dictionary, Diet, LineResult
 
 
 def tag_lines(recipe_id: int, results: Iterable[LineResult], dictionary: Dictionary) -> RecipeTags:
-    """Combine per-line match results into the three tag sets of one recipe."""
+    """Combine per-line match results into the three tag sets of one recipe.
+
+    A recipe with no recognised ingredient line has no diet tags: nothing was checked, so the "no
+    violating ingredient detected" statement would say nothing (the diet tags mean "checked and clean").
+    """
     terms: set[str] = set()
     base_terms: set[str] = set()
     violated: set[Diet] = set()
@@ -26,7 +30,7 @@ def tag_lines(recipe_id: int, results: Iterable[LineResult], dictionary: Diction
         recipe_id=recipe_id,
         ingredient_terms=frozenset(terms),
         all_terms=frozenset(terms | base_terms),
-        diets=ALL_DIETS - violated,
+        diets=ALL_DIETS - violated if terms else frozenset(),
     )
 
 

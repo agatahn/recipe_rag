@@ -74,15 +74,19 @@ def test_all_terms_contains_ingredient_terms(packaged_dictionary: Dictionary) ->
     assert result.ingredient_terms <= result.all_terms
 
 
-def test_recipe_without_recognised_lines_gets_every_diet(packaged_dictionary: Dictionary) -> None:
+def test_recipe_without_recognised_lines_gets_no_diet(packaged_dictionary: Dictionary) -> None:
     result = tags(["1 dragon fruit"], packaged_dictionary)
     assert result.ingredient_terms == frozenset()
-    assert result.diets == ALL_DIETS
+    assert result.diets == frozenset()
+
+
+def test_a_recipe_whose_only_line_is_a_header_is_unknown(packaged_dictionary: Dictionary) -> None:
+    assert tags(["Topping"], packaged_dictionary).diets == frozenset()
 
 
 def test_headers_are_ignored(packaged_dictionary: Dictionary) -> None:
-    result = tags(["Frosting:", "For the sauce"], packaged_dictionary)
-    assert result.ingredient_terms == frozenset()
+    result = tags(["Frosting:", "For the sauce", "1 cup sugar"], packaged_dictionary)
+    assert result.ingredient_terms == {"sugar"}
     assert result.diets == ALL_DIETS
 
 
