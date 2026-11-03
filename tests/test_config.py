@@ -14,6 +14,7 @@ ENV_VARS = (
     "RECIPES_RAG_EMBED_CHUNK_SIZE",
     "RECIPES_RAG_BGE_BATCH_SIZE",
     "RECIPES_RAG_QWEN_BATCH_SIZE",
+    "RECIPES_RAG_LOCAL_DEVICE",
     "AWS_REGION",
     "AWS_PROFILE",
 )
@@ -35,6 +36,7 @@ def test_defaults() -> None:
     assert settings.embed_chunk_size == 512
     assert settings.bge_batch_size == 64
     assert settings.qwen_batch_size == 16
+    assert settings.local_device == "auto"
 
 
 def test_project_settings_use_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,6 +63,7 @@ def test_aws_settings_use_standard_names(monkeypatch: pytest.MonkeyPatch) -> Non
         ("RECIPES_RAG_EMBED_CHUNK_SIZE", "0", "embed_chunk_size"),
         ("RECIPES_RAG_BGE_BATCH_SIZE", "-1", "bge_batch_size"),
         ("RECIPES_RAG_QWEN_BATCH_SIZE", "many", "qwen_batch_size"),
+        ("RECIPES_RAG_LOCAL_DEVICE", "tpu", "local_device"),
     ],
 )
 def test_invalid_value_names_the_field(

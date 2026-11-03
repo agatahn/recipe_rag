@@ -25,6 +25,10 @@ class VectorStore(Protocol):
 
     def fetch_sample(self, n: int) -> tuple[PendingRecipe, ...]: ...
 
+    def all_texts(self) -> tuple[str, ...]: ...
+
+    def sum_titan_tokens(self) -> int: ...
+
     def write_vectors(self, model: EmbeddingModel, batch: EncodedBatch) -> int: ...
 
 
@@ -59,6 +63,14 @@ class PostgresVectorStore:
         """A fixed pseudo-random sample, representative of text lengths, for benchmarks."""
         query = sql.SQL("SELECT id, text, text_md5 FROM recipes ORDER BY md5(id::text) LIMIT %s")
         return self._fetch(query, (n,))
+
+    def all_texts(self) -> tuple[str, ...]:
+        rows = self._conn.execute("SELECT text FROM recipes ORDER BY id").fetchall()
+        self._conn.commit()
+        return tuple(str(r[0]) for r in rows)
+
+    def sum_titan_tokens(self) -> int:
+        return self._scalar(sql.SQL("SELECT coalesce(sum(emb_titan_tokens), 0) FROM recipes"))
 
     def write_vectors(self, model: EmbeddingModel, batch: EncodedBatch) -> int:
         """Store a batch in one transaction; returns rows written (stale rows are skipped)."""

@@ -89,6 +89,9 @@ class DocumentEncoder(Protocol):
     @property
     def revision(self) -> str | None: ...
 
+    @property
+    def device(self) -> str: ...
+
     def encode_documents(self, recipes: Sequence[PendingRecipe]) -> EncodedBatch: ...
 
 

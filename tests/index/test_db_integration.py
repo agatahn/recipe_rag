@@ -8,10 +8,14 @@ from pathlib import Path
 import numpy as np
 import psycopg
 import pytest
+from fakes import FakeEncoder
 from loader_data import FakeRecipe, write_both
 
+from recipes_rag.core.embeddings import MODELS, build_text
 from recipes_rag.db import apply_schema
+from recipes_rag.index.job import embed_pending
 from recipes_rag.index.loader import LoadResult, load_index
+from recipes_rag.index.store import PostgresVectorStore
 
 pytestmark = pytest.mark.integration
 
@@ -173,3 +177,46 @@ def test_titan_tokens_require_a_vector(loaded: tuple[psycopg.Connection, Path, P
     with pytest.raises(psycopg.errors.CheckViolation):
         conn.execute("UPDATE recipes SET emb_titan_tokens = 5 WHERE id = 1")
     conn.rollback()
+
+
+def test_job_resumes_on_postgres(pg_conn: psycopg.Connection, tmp_path: Path) -> None:
+    recipes = tuple(FakeRecipe(i, f"Recipe {i}") for i in range(1, 31))
+    load_index(pg_conn, *write_both(tmp_path, recipes))
+    store = PostgresVectorStore(pg_conn)
+    bge = MODELS["bge"]
+
+    first = FakeEncoder(bge, explode_on_call=2)
+    with pytest.raises(KeyboardInterrupt):
+        embed_pending(store, first, chunk_size=10)
+    pg_conn.rollback()
+    assert store.count_pending(bge) == 20
+
+    second = FakeEncoder(bge)
+    run = embed_pending(store, second, chunk_size=10)
+    assert run.embedded == 20
+    assert second.calls[0][0] == 11  # the first chunk was not encoded again
+    assert store.count_pending(bge) == 0
+    stored = pg_conn.execute("SELECT emb_bge FROM recipes WHERE id = 1").fetchone()
+    assert stored is not None
+    assert stored[0].to_numpy().shape == (384,)
+
+
+def test_titan_write_stores_tokens(pg_conn: psycopg.Connection, tmp_path: Path) -> None:
+    load_index(pg_conn, *write_both(tmp_path, (FakeRecipe(1, "Tea"),)))
+    store = PostgresVectorStore(pg_conn)
+    run = embed_pending(store, FakeEncoder(MODELS["titan"]), chunk_size=10)
+    assert run.embedded == 1
+    text = build_text("Tea", ["1 cup water"], ["Boil."])
+    assert pg_conn.execute("SELECT emb_titan_tokens FROM recipes").fetchone() == (len(text.split()),)
+
+
+def test_write_after_text_change_is_rejected(pg_conn: psycopg.Connection, tmp_path: Path) -> None:
+    load_index(pg_conn, *write_both(tmp_path, (FakeRecipe(1, "Tea"), FakeRecipe(2, "Coffee"))))
+    store = PostgresVectorStore(pg_conn)
+    bge = MODELS["bge"]
+    pending = store.fetch_pending(bge, 10)
+    pg_conn.execute("UPDATE recipes SET text = text || ' changed' WHERE id = 2")
+    pg_conn.commit()
+    written = store.write_vectors(bge, FakeEncoder(bge).encode_documents(pending))
+    assert written == 1
+    assert store.count_pending(bge) == 1

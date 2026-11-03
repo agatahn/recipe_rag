@@ -14,27 +14,35 @@ Conventional commits in English: `<type>: <description>` with types feat, fix, r
 ## Commands
 
 ```
-uv sync                                   # install deps (Python 3.12)
-uv run pytest                             # run tests
+uv sync --extra local                     # install deps (Python 3.12); --extra local adds sentence-transformers/torch
+uv run pytest                             # run tests (offline; integration and models deselected)
+uv run pytest -m integration              # real PostgreSQL + pgvector via testcontainers (needs Docker)
+uv run pytest -m models                   # downloads bge-small for a smoke test
 uv run ruff format && uv run ruff check --fix   # format + lint
 uv run pyright                            # type check (standard mode)
 uv run prepare-data                       # block 1: download RecipeNLG, 50k sample, stats
 uv run prepare-data --csv path/full_dataset.csv
 uv run tag-recipes                        # block 2: ingredient_terms, all_terms, diets for the sample + coverage report
 uv run measure-directions                 # block 2: diet-violating ingredients mentioned only in the directions
+docker compose up -d                      # block 3: local PostgreSQL 16 + pgvector on 127.0.0.1:5432
+uv run load-index                         # block 3: schema + idempotent load of sample and tags
+uv run embed-recipes --model bge|qwen|titan [--limit N | --benchmark [N]]   # block 3: resumable embeddings
 ```
 
 Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here and skips `.specify/` (Spec Kit's own scripts).
 
-Kaggle credentials go in `.env` (see `.env.example`).
+Kaggle credentials, `AWS_PROFILE` and `RECIPES_RAG_*` overrides go in `.env` (see `.env.example`). Use `127.0.0.1`, not `localhost`, in database URLs: on Windows `localhost` tries IPv6 first and every connection waits for the timeout.
 
 ## Layout
 
 - `src/recipes_rag/data/`: download, stratified sampling, stats; entry point `prepare.py`
 - `src/recipes_rag/dictionary/`: the ingredient dictionary (`data/ingredients.toml`, the only place for diet rules), loader, matcher, tagging, directions measurement; entry points `tag.py`, `measure_directions.py`
-- `src/recipes_rag/core/`: logic shared by variants and the MCP server; so far `contradictions.py` (`find_conflicts`)
+- `src/recipes_rag/config.py`: pydantic-settings `Settings` / `get_settings()`; `db.py`: `connect`, `apply_schema`, `connect_pool` (registers pgvector)
+- `src/recipes_rag/core/`: logic shared by variants and the MCP server: `contradictions.py` (`find_conflicts`), `embeddings/` (model registry with fixed prefixes, `build_text`, local and Titan encoders)
+- `src/recipes_rag/index/`: loader, vector store, resumable embedding job, run records; entry points `load_index.py`, `embed.py`
+- `sql/schema.sql`: idempotent schema; `docker-compose.yml`: the pinned database image (tests read it from there)
 - `tests/` mirrors `src/recipes_rag/`
-- `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/`, `labels/` (hand-labelled direction roles, local only)
+- `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/` (incl. `embedding_runs.jsonl`, `embeddings.md`), `labels/` (hand-labelled direction roles, local only)
 - `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block
 - `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills
 
@@ -52,9 +60,9 @@ Each remaining block of [docs/plan.md](docs/plan.md) is one feature: `/speckit-s
 
 ## Stack and conventions
 
-- **Configuration:** pydantic-settings in one config module, validated at startup (introduce it with the Bedrock work in block 3; until then `python-dotenv` in entry points). No `os.environ` reads scattered across modules.
+- **Configuration:** pydantic-settings in `config.py`, validated at startup by `get_settings()` (blocks 1–2 entry points still use `python-dotenv`). No `os.environ` reads scattered across modules.
 - **Data models:** pydantic at boundaries (LLM structured output, MCP tool inputs/outputs, the variant output contract `{recipe_ids, answer, status}`); `@dataclass(frozen=True)` for internal values.
-- **Database:** psycopg 3 + `pgvector` + `psycopg_pool`, raw parameterized SQL, no ORM; the SQL is part of what the project demonstrates. Call `register_vector` on every pooled connection. Schema lives in `sql/schema.sql`.
+- **Database:** psycopg 3 + `pgvector` + `psycopg_pool`, raw parameterized SQL, no ORM; the SQL is part of what the project demonstrates. Call `register_vector` on every pooled connection. Schema lives in `sql/schema.sql`. Vector columns read back as `pgvector.Vector`; call `.to_numpy()`. Queries are typed `sql.SQL | sql.Composed| sql.Composed` (psycopg 3.3 rejects plain `str`); run file contents as bytes.
 - **External calls (Bedrock):** boto3 with explicit timeouts and `retries={"mode": "adaptive"}`; tenacity (exponential backoff + jitter) only for transient errors such as throttling and timeouts, never for validation errors. Use a bounded `ThreadPoolExecutor` for embedding throughput, not asyncio.
 - **MCP server:** official `mcp` SDK (FastMCP); tools are thin wrappers over `core/`.
 - **Logging:** stdlib `logging`, `log = logging.getLogger(__name__)` per module, configured only in entry points, lazy `%s` formatting, no `print`. Pipeline logs carry `run_id`, `query_id`, `variant`. LLM cost and latency go to the `llm_calls` table, not to logs.

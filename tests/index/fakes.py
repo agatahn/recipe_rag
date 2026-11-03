@@ -24,6 +24,7 @@ class InMemoryStore:
     vectors: dict[str, dict[int, np.ndarray]] = field(default_factory=dict)
     stale_ids: frozenset[int] = frozenset()
     writes: int = 0
+    tokens: dict[int, int] = field(default_factory=dict)
 
     def _column(self, model: EmbeddingModel) -> dict[int, np.ndarray]:
         return self.vectors.setdefault(model.column, {})
@@ -45,14 +46,22 @@ class InMemoryStore:
         ids = sorted(self.texts, key=lambda i: zlib.crc32(str(i).encode()))[:n]
         return tuple(PendingRecipe(i, self.texts[i], f"md5-{i}") for i in ids)
 
+    def all_texts(self) -> tuple[str, ...]:
+        return tuple(self.texts[i] for i in sorted(self.texts))
+
+    def sum_titan_tokens(self) -> int:
+        return sum(self.tokens.values())
+
     def write_vectors(self, model: EmbeddingModel, batch: EncodedBatch) -> int:
         self.writes += 1
         column = self._column(model)
         written = 0
-        for recipe_id, vector in zip(batch.ids, batch.vectors, strict=True):
+        for recipe_id, vector, tokens in zip(batch.ids, batch.vectors, batch.tokens, strict=True):
             if recipe_id in self.stale_ids:
                 continue
             column[recipe_id] = vector
+            if model.key == "titan" and tokens is not None:
+                self.tokens[recipe_id] = tokens
             written += 1
         return written
 
@@ -69,6 +78,10 @@ class FakeEncoder:
     @property
     def revision(self) -> str | None:
         return "fake-rev"
+
+    @property
+    def device(self) -> str:
+        return "cpu"
 
     def encode_documents(self, recipes: Sequence[PendingRecipe]) -> EncodedBatch:
         self.calls.append(tuple(r.id for r in recipes))

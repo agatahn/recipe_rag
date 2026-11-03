@@ -45,6 +45,7 @@ class EmbeddingRun:
     price_source: str | None = None
     truncated: int | None = None
     truncated_share: float | None = None
+    device: str | None = None
 
 
 def _start(encoder: DocumentEncoder) -> tuple[str, str]:
@@ -94,6 +95,7 @@ def embed_pending(
         model_key=model.key,
         model_id=model.model_id,
         model_revision=encoder.revision,
+        device=encoder.device,
         mode="full" if limit is None else "limit",
         started_at=started_at,
         elapsed_s=round(elapsed, 3),
@@ -126,6 +128,7 @@ def benchmark(store: VectorStore, encoder: DocumentEncoder, *, n: int, chunk_siz
         model_key=model.key,
         model_id=model.model_id,
         model_revision=encoder.revision,
+        device=encoder.device,
         mode="benchmark",
         started_at=started_at,
         elapsed_s=elapsed,

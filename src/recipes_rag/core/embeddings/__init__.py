@@ -1,5 +1,6 @@
 """Embedding models, prefixes and encoders shared by the index jobs, the variants and the MCP server."""
 
+from recipes_rag.core.embeddings.local import LocalEncoder, local_encoder
 from recipes_rag.core.embeddings.models import (
     MODELS,
     DocumentEncoder,
@@ -17,7 +18,9 @@ __all__ = [
     "EmbeddingFailure",
     "EmbeddingModel",
     "EncodedBatch",
+    "LocalEncoder",
     "PendingRecipe",
     "QueryEncoder",
     "build_text",
+    "local_encoder",
 ]

@@ -7,6 +7,7 @@ are never settings: boto3 resolves them from the environment or the named profil
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     embed_chunk_size: int = Field(default=512, gt=0)
     bge_batch_size: int = Field(default=64, gt=0)
     qwen_batch_size: int = Field(default=16, gt=0)
+    local_device: Literal["auto", "cpu", "cuda"] = "auto"
 
 
 def get_settings(env_file: Path | None = DEFAULT_ENV_FILE) -> Settings:

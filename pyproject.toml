@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Recipe RAG with hard constraints: V0 vs V1 vs V2"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "boto3>=1.43",
+    "boto3[crt]>=1.43",  # crt: credentials from `aws login` sessions
     "kagglehub>=1.0.3",
     "numpy>=2.5.4",
     "pandas>=3.1.0",
@@ -19,13 +19,23 @@ dependencies = [
 
 [project.optional-dependencies]
 # Local embedding models (bge-small, Qwen3); heavy (torch), so opt-in: uv sync --extra local
-local = ["sentence-transformers>=6.2"]
+# torch comes from the CUDA 13.0 index on Windows/Linux (falls back to CPU at runtime without a GPU)
+local = ["sentence-transformers>=6.2", "torch>=2.14"]
 
 [project.scripts]
 prepare-data = "recipes_rag.data.prepare:main"
 tag-recipes = "recipes_rag.dictionary.tag:main"
 measure-directions = "recipes_rag.dictionary.measure_directions:main"
 load-index = "recipes_rag.index.load_index:main"
+embed-recipes = "recipes_rag.index.embed:main"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]
