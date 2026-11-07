@@ -147,8 +147,8 @@ def test_embed_titan_records_tokens_and_cost(fake_embedding: dict[str, object], 
     record = json.loads((tmp_path / "stats" / "embedding_runs.jsonl").read_text(encoding="utf-8"))
     expected_tokens = sum(len(("w " * i).split()) for i in range(1, 31))
     assert record["input_tokens"] == expected_tokens
-    assert record["cost_usd"] == round(expected_tokens * 0.20 / 1_000_000, 4)
-    assert record["price_source"] == "AWS Price List 2026-11-02, eu-central-1 on-demand"
+    assert record["cost_usd"] == round(expected_tokens * 0.021 / 1_000_000, 4)
+    assert record["price_source"] == "AWS Price List 2026-11-07, eu-north-1 on-demand"
     assert record["truncated"] is None
 
 

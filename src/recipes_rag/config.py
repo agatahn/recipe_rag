@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://recipes:recipes@127.0.0.1:5432/recipes"
     aws_region: str = Field(
-        default="eu-central-1", validation_alias=AliasChoices("RECIPES_RAG_AWS_REGION", "AWS_REGION")
+        default="eu-north-1", validation_alias=AliasChoices("RECIPES_RAG_AWS_REGION", "AWS_REGION")
     )
     aws_profile: str | None = Field(
         default=None, validation_alias=AliasChoices("RECIPES_RAG_AWS_PROFILE", "AWS_PROFILE")

@@ -29,7 +29,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_defaults() -> None:
     settings = get_settings(env_file=None)
     assert settings.database_url == "postgresql://recipes:recipes@127.0.0.1:5432/recipes"
-    assert settings.aws_region == "eu-central-1"
+    assert settings.aws_region == "eu-north-1"
     assert settings.aws_profile is None
     assert settings.titan_model_id == "amazon.titan-embed-text-v2:0"
     assert settings.titan_concurrency == 8
