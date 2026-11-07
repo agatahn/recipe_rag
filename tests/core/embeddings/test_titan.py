@@ -40,7 +40,7 @@ def settings(aws_env: None) -> Settings:
 
 @pytest.fixture
 def client(aws_env: None):
-    return boto3.client("bedrock-runtime", region_name="eu-central-1")
+    return boto3.client("bedrock-runtime", region_name="eu-north-1")
 
 
 def body(vector: list[float], tokens: int) -> StreamingBody:
@@ -157,7 +157,7 @@ def test_client_config_has_timeouts_and_adaptive_retries(aws_env: None) -> None:
     assert config.read_timeout == 60
     assert config.retries == {"mode": "adaptive", "total_max_attempts": 4}  # 3 retries + the first call
     assert config.max_pool_connections >= 24
-    assert encoder.client.meta.region_name == "eu-central-1"
+    assert encoder.client.meta.region_name == "eu-north-1"
     assert encoder.revision is None
 
 
@@ -168,7 +168,7 @@ def test_missing_credentials_is_a_config_error(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_cost() -> None:
-    assert PRICE_PER_MILLION_USD == 0.20
-    assert PRICE_SOURCE == "AWS Price List 2026-11-02, eu-central-1 on-demand"
-    assert cost_usd(12_000_000) == pytest.approx(2.4)
+    assert PRICE_PER_MILLION_USD == 0.021
+    assert PRICE_SOURCE == "AWS Price List 2026-11-07, eu-north-1 on-demand"
+    assert cost_usd(12_000_000) == pytest.approx(0.252)
     assert cost_usd(0) == 0.0

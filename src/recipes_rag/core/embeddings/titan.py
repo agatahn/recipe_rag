@@ -39,8 +39,8 @@ from recipes_rag.errors import ConfigError
 if TYPE_CHECKING:
     from mypy_boto3_bedrock_runtime import BedrockRuntimeClient
 
-PRICE_PER_MILLION_USD = 0.20
-PRICE_SOURCE = "AWS Price List 2026-11-02, eu-central-1 on-demand"
+PRICE_PER_MILLION_USD = 0.021
+PRICE_SOURCE = "AWS Price List 2026-11-07, eu-north-1 on-demand"
 CONNECT_TIMEOUT_S = 5
 READ_TIMEOUT_S = 60
 SDK_RETRIES = {"mode": "adaptive", "max_attempts": 3}

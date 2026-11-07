@@ -24,7 +24,8 @@ for evaluation, never by the search system.
 ## Setup
 
 Requirements: Python 3.12 with [uv](https://docs.astral.sh/uv/), Docker, and for the Titan
-embeddings an AWS account with Bedrock access to Titan Text Embeddings V2 in eu-central-1.
+embeddings an AWS account with Bedrock access to Titan Text Embeddings V2 in eu-north-1 (the
+project's AWS Region; override with `AWS_REGION`).
 
 ```
 uv sync --extra local          # --extra local adds sentence-transformers/torch for bge and Qwen3
@@ -79,7 +80,7 @@ Qwen3 see every recipe in full.
 |---|---|---|---|---|
 | bge-small | laptop GPU (RTX 3060 Laptop, 6 GB), fp32 | 3.5 min | 239 recipes/s | 0 |
 | Qwen3-0.6B | laptop GPU (RTX 3060 Laptop, 6 GB), fp16 | 17.7 min | 47 recipes/s | 0 |
-| Titan V2 | Bedrock eu-central-1 | pending | | pending |
+| Titan V2 | Bedrock eu-north-1, on-demand | running | | about 0.13 USD expected |
 
 On the laptop CPU (16 threads) the Qwen3 benchmark had not finished 1 000 recipes after 25 minutes
 (under one recipe per second, so well over half a day for the corpus); `embed-recipes` uses the GPU
@@ -87,8 +88,9 @@ when torch sees one (`RECIPES_RAG_LOCAL_DEVICE`
 forces `cpu` or `cuda`). `uv sync --extra local` installs the CUDA 13.0 build of torch on Windows
 and Linux.
 
-Titan is billed at 0.20 USD per million input tokens in eu-central-1 (on-demand, AWS Price List
-2026-11-02), ten times the us-east-1 price ([DP-012](docs/decisions.md)).
+Titan is billed at 0.021 USD per million input tokens in eu-north-1 (on-demand, AWS Price List
+2026-11-07; [DP-016](docs/decisions.md)). Its wall-clock time reflects the account's on-demand rate
+limit (about 1.4 recipes/s, throttled above a few requests per second), not the model's speed.
 
 ## Results
 
