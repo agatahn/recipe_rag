@@ -7,6 +7,12 @@ from typing import Any
 import boto3
 import numpy as np
 import pytest
+from botocore.exceptions import (
+    ConnectionClosedError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    ReadTimeoutError,
+)
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
 from tenacity import wait_none
@@ -100,6 +106,46 @@ def test_throttling_is_retried(settings: Settings, client) -> None:
         stub.assert_no_pending_responses()
     assert batch.ids == (1,)
     assert batch.tokens == (5,)
+
+
+NETWORK_FAILURES = (
+    ConnectionClosedError(endpoint_url="https://bedrock-runtime.eu-north-1.amazonaws.com"),
+    ReadTimeoutError(endpoint_url="https://bedrock-runtime.eu-north-1.amazonaws.com"),
+    ConnectTimeoutError(endpoint_url="https://bedrock-runtime.eu-north-1.amazonaws.com"),
+    EndpointConnectionError(endpoint_url="https://bedrock-runtime.eu-north-1.amazonaws.com"),
+)
+
+
+@pytest.mark.parametrize("error", NETWORK_FAILURES, ids=lambda e: type(e).__name__)
+def test_network_errors_are_retried(
+    settings: Settings, client, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    calls: list[int] = []
+
+    def flaky_invoke(**_kwargs: Any) -> dict[str, Any]:
+        calls.append(1)
+        if len(calls) == 1:
+            raise error
+        return {"body": body(VECTOR, 5), "contentType": "application/json"}
+
+    monkeypatch.setattr(client, "invoke_model", flaky_invoke)
+    batch = encoder_with(settings, client).encode_documents(RECIPES[:1])
+    assert len(calls) == 2
+    assert batch.ids == (1,)
+    assert batch.failures == ()
+
+
+def test_persistent_network_error_becomes_a_failure(
+    settings: Settings, client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken_invoke(**_kwargs: Any) -> dict[str, Any]:
+        raise NETWORK_FAILURES[0]
+
+    monkeypatch.setattr(client, "invoke_model", broken_invoke)
+    batch = encoder_with(settings, client).encode_documents(RECIPES[:1])
+    assert batch.ids == ()
+    assert batch.failures[0].reason.startswith("ConnectionClosedError")
+    assert batch.failures[0].reason.endswith("(after 6 attempts)")
 
 
 def test_validation_error_is_a_failure_without_retry(settings: Settings, client) -> None:

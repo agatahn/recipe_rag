@@ -80,7 +80,7 @@ Qwen3 see every recipe in full.
 |---|---|---|---|---|
 | bge-small | laptop GPU (RTX 3060 Laptop, 6 GB), fp32 | 3.5 min | 239 recipes/s | 0 |
 | Qwen3-0.6B | laptop GPU (RTX 3060 Laptop, 6 GB), fp16 | 17.7 min | 47 recipes/s | 0 |
-| Titan V2 | Bedrock eu-north-1, on-demand | running | | about 0.13 USD expected |
+| Titan V2 | Bedrock eu-north-1, on-demand | 13.9 h (resumed twice) | 1.0 recipes/s | 0.21 USD (9 804 149 tokens) |
 
 On the laptop CPU (16 threads) the Qwen3 benchmark had not finished 1 000 recipes after 25 minutes
 (under one recipe per second, so well over half a day for the corpus); `embed-recipes` uses the GPU
@@ -90,7 +90,7 @@ and Linux.
 
 Titan is billed at 0.021 USD per million input tokens in eu-north-1 (on-demand, AWS Price List
 2026-11-07; [DP-016](docs/decisions.md)). Its wall-clock time reflects the account's on-demand rate
-limit (about 1.4 recipes/s, throttled above a few requests per second), not the model's speed.
+limit (about 1.4 recipes/s, throttled above a few requests per second), not the model's speed. The longest recipe is 2 504 Titan tokens, well under its 8 192 limit.
 
 ## Results
 
