@@ -56,6 +56,13 @@ def _n(value: int) -> str:
     return f"{value:,}".replace(",", " ")
 
 
+def _price(value: float) -> str:
+    """At least two decimals, more when the price has them (0.20, 0.021, 0.0105)."""
+    text = f"{value:.4f}".rstrip("0")
+    decimals = len(text.split(".")[1])
+    return f"{value:.{max(2, decimals)}f}"
+
+
 def _model_lines(key: str, runs: Sequence[EmbeddingRun]) -> list[str]:
     notes: list[str] = []
     benchmarks = [r for r in runs if r.mode == "benchmark"]
@@ -70,7 +77,7 @@ def _model_lines(key: str, runs: Sequence[EmbeddingRun]) -> list[str]:
         last = priced[-1]
         notes.append(
             f"- input tokens in the table: {_n(last.input_tokens or 0)}, "
-            f"cost {last.cost_usd or 0:.2f} USD at {last.price_per_million_usd or 0:.2f} USD "
+            f"cost {last.cost_usd or 0:.2f} USD at {_price(last.price_per_million_usd or 0)} USD "
             f"per million tokens ({last.price_source})"
         )
     truncated = [r for r in runs if r.truncated is not None]

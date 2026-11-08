@@ -16,13 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from botocore.config import Config
-from botocore.exceptions import (
-    ClientError,
-    ConnectTimeoutError,
-    EndpointConnectionError,
-    ProfileNotFound,
-    ReadTimeoutError,
-)
+from botocore.exceptions import ClientError, HTTPClientError, ProfileNotFound
+from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_random_exponential
 from tenacity.wait import wait_base
 
@@ -54,7 +49,9 @@ RETRYABLE_CODES = frozenset(
         "InternalServerException",
     }
 )
-NETWORK_ERRORS = (ConnectTimeoutError, ReadTimeoutError, EndpointConnectionError)
+# Transport failures: connect/read timeouts, refused endpoints and connections dropped mid-response
+# (ConnectionClosedError) all derive from these two botocore bases.
+NETWORK_ERRORS = (HTTPClientError, BotocoreConnectionError)
 
 log = logging.getLogger(__name__)
 

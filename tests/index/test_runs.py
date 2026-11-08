@@ -78,3 +78,15 @@ def test_summary_per_model(tmp_path: Path) -> None:
     assert "2.40 USD" in text
     assert "0.20 USD per million tokens (AWS Price List 2026-11-02, eu-central-1 on-demand)" in text
     assert "1 500 recipes (3.00%)" in text
+
+
+def test_summary_keeps_sub_cent_price_precision(tmp_path: Path) -> None:
+    run = make_run(
+        "titan",
+        input_tokens=9_804_149,
+        cost_usd=0.2059,
+        price_per_million_usd=0.021,
+        price_source="AWS Price List 2026-11-07, eu-north-1 on-demand",
+    )
+    text = write_summary((run,), {"titan": Coverage(50_000, 50_000)}, tmp_path).read_text(encoding="utf-8")
+    assert "cost 0.21 USD at 0.021 USD per million tokens" in text
