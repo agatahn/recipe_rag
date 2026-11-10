@@ -15,6 +15,7 @@ from recipes_rag.dictionary.model import RecipeTags
 from recipes_rag.errors import EvalInputError
 from recipes_rag.eval.fingerprints import canonical_json
 from recipes_rag.eval.ground_truth import GroundTruthRecord
+from recipes_rag.eval.judges.base import RecipeText
 from recipes_rag.eval.queries.model import EvalQuery, QueryConstraints
 
 WRITE_BATCH = 5000
@@ -202,6 +203,16 @@ def read_queries(conn: Connection) -> list[EvalQuery]:
         )
         for r in rows
     ]
+
+
+def fetch_recipe_texts(conn: Connection, ids: Sequence[int]) -> dict[int, RecipeText]:
+    """Title, ingredient lines and directions from `recipes` only: what a judge may read (FR-023)."""
+    if not ids:
+        return {}
+    rows = conn.execute(
+        "SELECT id, title, ingredients, directions FROM recipes WHERE id = ANY(%s)", (list(ids),)
+    ).fetchall()
+    return {r[0]: RecipeText(r[0], r[1], tuple(r[2]), tuple(r[3])) for r in rows}
 
 
 class PostgresGroundTruthIndex:

@@ -279,3 +279,144 @@ def test_queries_load_reads_the_file_into_the_store(tmp_path, query_session) -> 
     memory_store.queries.clear()
     assert cli.main(["queries", "load", "--queries-file", str(queries_file)]) == 0
     assert memory_store.read_queries() == imported
+
+
+# --- judge subcommand (T059) -------------------------------------------------------------------------------
+
+
+class _FakeDecider:
+    version = "decider|StrandsAgents/strands-decider-2B-hobson-v21@2b52a62|base@b1485b2|q1|guide2"
+
+    def judge(self, recipe, questions, *, run_id):  # pragma: no cover - `judge check` never judges
+        raise AssertionError("unexpected call")
+
+
+class _FakeClaude:
+    name = "claude_code"
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.closed = False
+
+    def calibrate(self) -> int:
+        if self.error:
+            raise self.error
+        return 845
+
+    def close(self) -> None:
+        self.closed = True
+
+    def complete(self, system, user, schema):  # pragma: no cover - not used by `judge check`
+        raise AssertionError("unexpected call")
+
+
+class _FakeBedrock:
+    name = "bedrock"
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+
+    def complete(self, system, user, schema):
+        from decimal import Decimal
+
+        from recipes_rag.eval.judges.base import LlmReply
+
+        if self.error:
+            raise self.error
+        return LlmReply(
+            {"answer": "yes"},
+            "raw",
+            "eu.anthropic.claude-sonnet-4-6",
+            "bedrock",
+            120,
+            9,
+            400,
+            Decimal("0.0005"),
+        )
+
+
+@pytest.fixture
+def judge_env(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    from test_guide import _guide_text
+
+    from recipes_rag.eval.judges import commands
+
+    guide = tmp_path / "guide.toml"
+    guide.write_text(_guide_text(), encoding="utf-8")
+
+    def install(claude: _FakeClaude | None = None, bedrock: _FakeBedrock | None = None):
+        fakes = commands.Factories(
+            decider=lambda settings, version: _FakeDecider(),
+            claude=lambda settings: claude or _FakeClaude(),
+            bedrock=lambda settings: bedrock or _FakeBedrock(),
+        )
+        monkeypatch.setattr(commands, "FACTORIES", fakes)
+        return str(guide)
+
+    return install
+
+
+def test_judge_check_logs_the_decider_version_and_the_claude_code_baseline(
+    judge_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    guide = judge_env()
+    with caplog.at_level(logging.INFO):
+        assert cli.main(["judge", "--guide", guide, "check"]) == 0
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "decider|StrandsAgents/strands-decider-2B-hobson-v21@2b52a62|base@b1485b2|q1|guide2" in text
+    assert "baseline 845 input tokens" in text
+    assert "Bedrock" not in text
+
+
+def test_judge_check_with_bedrock_logs_one_bedrock_answer(
+    judge_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    guide = judge_env()
+    with caplog.at_level(logging.INFO):
+        assert cli.main(["judge", "--guide", guide, "check", "--backend", "bedrock"]) == 0
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Bedrock ready" in text
+    assert "eu.anthropic.claude-sonnet-4-6" in text
+
+
+def test_judge_check_releases_the_claude_working_directory(judge_env) -> None:
+    claude = _FakeClaude()
+    guide = judge_env(claude=claude)
+    cli.main(["judge", "--guide", guide, "check"])
+    assert claude.closed
+
+
+def test_not_signed_in_claude_code_exits_two_with_a_configuration_message(
+    judge_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    from recipes_rag.errors import JudgeConfigError
+
+    guide = judge_env(
+        claude=_FakeClaude(JudgeConfigError("Claude Code is not signed in (run `claude`, then /login)"))
+    )
+    with caplog.at_level(logging.ERROR):
+        assert cli.main(["judge", "--guide", guide, "check"]) == 2
+    assert any("/login" in r.getMessage() for r in caplog.records)
+
+
+def test_bedrock_access_denied_exits_two(judge_env, caplog: pytest.LogCaptureFixture) -> None:
+    from recipes_rag.errors import JudgeConfigError
+
+    guide = judge_env(bedrock=_FakeBedrock(JudgeConfigError("AccessDeniedException calling the model")))
+    with caplog.at_level(logging.ERROR):
+        assert cli.main(["judge", "--guide", guide, "check", "--backend", "bedrock"]) == 2
+    assert any("AccessDenied" in r.getMessage() for r in caplog.records)
+
+
+def test_an_invalid_guide_exits_two(judge_env, tmp_path, caplog: pytest.LogCaptureFixture) -> None:
+    judge_env()
+    broken = tmp_path / "broken.toml"
+    broken.write_text("version = 1\n", encoding="utf-8")
+    with caplog.at_level(logging.ERROR):
+        assert cli.main(["judge", "--guide", str(broken), "check"]) == 2
+
+
+def test_judge_run_requires_a_judge_choice() -> None:
+    with pytest.raises(SystemExit) as info:
+        cli.main(["judge", "run"])
+    assert info.value.code == 2

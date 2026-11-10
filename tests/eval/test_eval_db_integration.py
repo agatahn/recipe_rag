@@ -480,3 +480,286 @@ def test_import_rejects_a_stale_candidate_count(
     eval_conn.commit()
     with pytest.raises(EvalInputError, match="candidate"):
         _import(eval_conn, dictionary, _sheet_with(tmp_path, proposals), tmp_path / "queries.json")
+
+
+# --- judgment cache (T057) -------------------------------------------------------------------------
+
+
+def _judgment(
+    recipe_id: int, question_id: str, *, judge: str = "llm", version: str = "v1", run_id: str = "r1"
+):
+    from recipes_rag.eval.judges.base import Judgment
+
+    return Judgment(recipe_id, question_id, judge, version, run_id, "yes", None if judge == "llm" else 0.9)
+
+
+def _failure(
+    recipe_id: int,
+    reason: str,
+    *,
+    run_id: str = "r1",
+    permanent: bool = False,
+    question_id: str = "diet:vegan",
+):
+    from recipes_rag.eval.judges.base import JudgmentFailure
+
+    return JudgmentFailure(recipe_id, question_id, "llm", "v1", run_id, reason, "raw text", permanent)  # type: ignore[arg-type]
+
+
+def test_pending_pairs_excludes_judged_pairs_for_the_same_judge_and_version(
+    eval_conn: psycopg.Connection,
+) -> None:
+    from recipes_rag.eval.judges import cache
+
+    pairs = [(1, "diet:vegan"), (2, "diet:vegan"), (1, "contains:egg"), (1, "diet:vegan")]
+    assert cache.pending_pairs(eval_conn, "llm", "v1", pairs) == [
+        (1, "diet:vegan"),
+        (2, "diet:vegan"),
+        (1, "contains:egg"),
+    ]
+    cache.store(eval_conn, [_judgment(1, "diet:vegan")])
+    assert cache.pending_pairs(eval_conn, "llm", "v1", pairs) == [(2, "diet:vegan"), (1, "contains:egg")]
+    assert len(cache.pending_pairs(eval_conn, "llm", "v2", pairs)) == 3  # another version is another cache
+    assert len(cache.pending_pairs(eval_conn, "decider", "v1", pairs)) == 3  # and so is another judge
+
+
+def test_store_inserts_once_and_keeps_the_first_run_id(eval_conn: psycopg.Connection) -> None:
+    from recipes_rag.eval.judges import cache
+
+    first = [_judgment(1, "diet:vegan"), _judgment(2, "diet:vegan")]
+    assert cache.store(eval_conn, first) == 2
+    again = [_judgment(1, "diet:vegan", run_id="r2"), _judgment(3, "diet:vegan", run_id="r2")]
+    assert cache.store(eval_conn, again) == 1
+    rows = dict(eval_conn.execute("SELECT recipe_id, run_id FROM eval.judgments").fetchall())
+    assert rows == {1: "r1", 2: "r1", 3: "r2"}
+    assert cache.store(eval_conn, []) == 0
+
+
+def test_store_keeps_raw_answers_without_thresholds(eval_conn: psycopg.Connection) -> None:
+    from recipes_rag.eval.judges import cache
+
+    cache.store(eval_conn, [_judgment(1, "diet:vegan", judge="decider", version="d1")])
+    row = eval_conn.execute("SELECT answer, confidence FROM eval.judgments").fetchone()
+    assert row is not None
+    assert row[0] == "yes"
+    assert row[1] == pytest.approx(0.9)
+
+
+def test_transient_failures_stay_pending(eval_conn: psycopg.Connection) -> None:
+    from recipes_rag.eval.judges import cache
+
+    for reason in ("timeout", "throttled", "context_leak"):
+        cache.store_failures(eval_conn, [_failure(1, reason)])
+    assert cache.pending_pairs(eval_conn, "llm", "v1", [(1, "diet:vegan")]) == [(1, "diet:vegan")]
+    reasons = {r[0] for r in eval_conn.execute("SELECT reason FROM eval.judgment_failures").fetchall()}
+    assert reasons == {"timeout", "throttled", "context_leak"}
+    assert not eval_conn.execute("SELECT 1 FROM eval.judgment_failures WHERE permanent").fetchall()
+
+
+def test_too_long_is_permanent_and_never_queued_again(eval_conn: psycopg.Connection) -> None:
+    from recipes_rag.eval.judges import cache
+
+    cache.store_failures(eval_conn, [_failure(1, "too_long", permanent=True)])
+    assert cache.pending_pairs(eval_conn, "llm", "v1", [(1, "diet:vegan"), (2, "diet:vegan")]) == [
+        (2, "diet:vegan")
+    ]
+
+
+def test_the_third_invalid_reply_on_three_runs_is_permanent(eval_conn: psycopg.Connection) -> None:
+    from recipes_rag.eval.judges import cache
+
+    pair = [(1, "diet:vegan")]
+    cache.store_failures(eval_conn, [_failure(1, "invalid_reply", run_id="r1")])
+    cache.store_failures(eval_conn, [_failure(1, "invalid_reply", run_id="r1")])  # same run: not a new run
+    cache.store_failures(eval_conn, [_failure(1, "invalid_reply", run_id="r2")])
+    assert cache.pending_pairs(eval_conn, "llm", "v1", pair) == pair
+    cache.store_failures(eval_conn, [_failure(1, "invalid_reply", run_id="r3")])
+    assert cache.pending_pairs(eval_conn, "llm", "v1", pair) == []
+    permanent = eval_conn.execute("SELECT run_id FROM eval.judgment_failures WHERE permanent").fetchall()
+    assert [r[0] for r in permanent] == ["r3"]
+
+
+def test_permanent_failures_are_per_judge_version(eval_conn: psycopg.Connection) -> None:
+    from recipes_rag.eval.judges import cache
+
+    cache.store_failures(eval_conn, [_failure(1, "too_long", permanent=True)])
+    assert cache.pending_pairs(eval_conn, "llm", "v2", [(1, "diet:vegan")]) == [(1, "diet:vegan")]
+
+
+def test_discard_run_deletes_exactly_that_runs_judgments(eval_conn: psycopg.Connection) -> None:
+    from recipes_rag.eval.judges import cache
+
+    cache.store(eval_conn, [_judgment(1, "diet:vegan", run_id="r1"), _judgment(2, "diet:vegan", run_id="r1")])
+    cache.store(eval_conn, [_judgment(3, "diet:vegan", run_id="r2")])
+    assert cache.discard_run(eval_conn, "r1") == 2
+    remaining = [r[0] for r in eval_conn.execute("SELECT recipe_id FROM eval.judgments").fetchall()]
+    assert remaining == [3]
+    assert cache.pending_pairs(eval_conn, "llm", "v1", [(1, "diet:vegan")]) == [(1, "diet:vegan")]
+    assert cache.discard_run(eval_conn, "unknown") == 0
+
+
+def test_fetch_recipe_texts_reads_recipes_only(eval_conn: psycopg.Connection) -> None:
+    eval_conn.execute(
+        "INSERT INTO recipes (id, title, ingredients, directions, text, ingredient_terms, all_terms, diets)"
+        " VALUES (7, 'Tea', ARRAY['water', 'tea bag'], ARRAY['Boil.', 'Steep.'], 'Tea',"
+        " '{}', '{}', '{vegan}')"
+    )
+    texts = store.fetch_recipe_texts(eval_conn, [7, 8])
+    assert set(texts) == {7}
+    assert texts[7].title == "Tea"
+    assert texts[7].ingredients == ("water", "tea bag")
+    assert texts[7].directions == ("Boil.", "Steep.")
+    assert store.fetch_recipe_texts(eval_conn, []) == {}
+
+
+def test_postgres_cache_commits_every_write(eval_conn: psycopg.Connection, pg_url: str) -> None:
+    from recipes_rag.eval.judges.cache import PostgresJudgmentCache
+
+    cache = PostgresJudgmentCache(eval_conn)
+    assert cache.store([_judgment(1, "diet:vegan", run_id="rx")]) == 1
+    cache.store_failures([_failure(2, "too_long", permanent=True)])
+    with psycopg.connect(pg_url) as other:  # a second connection sees the committed rows
+        assert other.execute("SELECT count(*) FROM eval.judgments").fetchone() == (1,)
+        assert other.execute("SELECT count(*) FROM eval.judgment_failures").fetchone() == (1,)
+    assert cache.pending("llm", "v1", [(1, "diet:vegan"), (2, "diet:vegan"), (3, "diet:vegan")]) == [
+        (3, "diet:vegan")
+    ]
+    assert cache.discard_run("rx") == 1
+
+
+# --- judge run end to end (T069) ------------------------------------------------------------
+
+
+def _judge_setup(eval_conn: psycopg.Connection, tmp_path, monkeypatch: pytest.MonkeyPatch, pg_url: str):
+    from decimal import Decimal
+
+    from test_guide import _guide_text
+
+    from recipes_rag.eval.judges import commands
+    from recipes_rag.eval.judges.base import LlmReply
+    from recipes_rag.eval.queries.model import QueryConstraints
+
+    guide = tmp_path / "guide.toml"
+    guide.write_text(_guide_text(), encoding="utf-8")
+    monkeypatch.setenv("RECIPES_RAG_DATABASE_URL", pg_url)
+
+    class FakeLlm:
+        name = "claude_code"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def complete(self, system, user, schema):
+            self.calls += 1
+            content = {"grade": 3} if "grade" in schema["properties"] else {"answer": "yes"}
+            return LlmReply(
+                content, "raw", "claude-sonnet-4-6", "claude_code", 900, 10, 5, Decimal(0), Decimal("0.004")
+            )
+
+        def close(self) -> None:
+            pass
+
+        def calibrate(self) -> int:
+            return 845
+
+    llm = FakeLlm()
+    monkeypatch.setattr(
+        commands,
+        "FACTORIES",
+        commands.Factories(
+            decider=lambda settings, version: pytest.fail("the Decider must not load for an LLM run"),
+            claude=lambda settings: llm,
+            bedrock=lambda settings: pytest.fail("Bedrock must not be used"),
+        ),
+    )
+    constraints = QueryConstraints(
+        topic="cake",
+        search_text="lemon cake",
+        keywords=["cake"],
+        diets=["vegan"],  # type: ignore[list-item]
+        exclude_ingredients=[],
+        require_ingredients=[],
+    )
+    eval_conn.execute(
+        "INSERT INTO eval.queries (query_id, text, kind, split, topic_kind, constraints, candidate_count,"
+        " template_id, status)"
+        " VALUES ('dev-feasible-01', 'q', 'feasible', 'dev', 'concrete', %s, 60, 't', 'active')",
+        (Jsonb(constraints.model_dump(mode="json")),),
+    )
+    for recipe_id in (1, 2):
+        eval_conn.execute(
+            "INSERT INTO recipes (id, title, ingredients, directions, text, ingredient_terms,"
+            " all_terms, diets)"
+            " VALUES (%s, 'Cake', ARRAY['flour'], ARRAY['Bake.'], 'Cake', '{}', '{}', '{}')",
+            (recipe_id,),
+        )
+        eval_conn.execute(
+            "INSERT INTO eval.reference (query_id, source, rank, recipe_id)"
+            " VALUES ('dev-feasible-01', 'reference', %s, %s)",
+            (recipe_id, recipe_id),
+        )
+    eval_conn.commit()
+    return str(guide), llm
+
+
+def test_judge_run_with_an_empty_reference_reports_zero_pairs(
+    eval_conn: psycopg.Connection,
+    pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    from recipes_rag.eval import cli
+
+    guide, llm = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    eval_conn.execute("TRUNCATE eval.reference")
+    eval_conn.commit()
+    with caplog.at_level(logging.INFO):
+        assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm"]) == 0
+    assert llm.calls == 0
+    assert any("no pairs to judge" in r.getMessage() for r in caplog.records)
+
+
+def test_judge_run_llm_writes_judgments_and_call_records_and_a_rerun_makes_no_calls(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from recipes_rag.eval import cli
+
+    guide, llm = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm"]) == 0
+    assert llm.calls == 4  # two recipes x (diet:vegan + topic)
+    answers = eval_conn.execute(
+        "SELECT question_id, answer, judge, judge_version FROM eval.judgments ORDER BY recipe_id, question_id"
+    ).fetchall()
+    assert [(a[0], a[1], a[2]) for a in answers][:2] == [
+        ("diet:vegan", "yes", "llm"),
+        ("topic:dev-feasible-01", "3", "llm"),
+    ]
+    assert {a[3] for a in answers} == {"llm|claude-sonnet-4-6|claude_code|p1|guide2"}
+    calls = eval_conn.execute(
+        "SELECT variant, step, backend, status, cost_usd FROM llm_calls ORDER BY id"
+    ).fetchall()
+    assert len(calls) == 4
+    assert {(c[0], c[2], c[3]) for c in calls} == {("judge:llm", "claude_code", "ok")}
+    assert sorted({c[1] for c in calls}) == ["judge_constraint", "judge_topic"]
+    assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm"]) == 0
+    assert llm.calls == 4  # the second run asked nothing
+
+
+def test_judge_run_measure_one_prints_a_projection(
+    eval_conn: psycopg.Connection,
+    pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    from recipes_rag.eval import cli
+
+    guide, _llm = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    with caplog.at_level(logging.INFO):
+        assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm", "--measure-one"]) == 0
+    assert any("projection for 4 pairs" in r.getMessage() for r in caplog.records)
