@@ -15,6 +15,21 @@ ENV_VARS = (
     "RECIPES_RAG_BGE_BATCH_SIZE",
     "RECIPES_RAG_QWEN_BATCH_SIZE",
     "RECIPES_RAG_LOCAL_DEVICE",
+    "RECIPES_RAG_LLM_JUDGE_MODEL",
+    "RECIPES_RAG_BEDROCK_JUDGE_MODEL_ID",
+    "RECIPES_RAG_LLM_JUDGE_BACKEND",
+    "RECIPES_RAG_CLAUDE_CODE_PATH",
+    "RECIPES_RAG_LLM_JUDGE_CONCURRENCY",
+    "RECIPES_RAG_JUDGE_TIMEOUT_S",
+    "RECIPES_RAG_JUDGE_BUDGET_USD",
+    "RECIPES_RAG_THRESHOLD_TARGET_SATISFIES",
+    "RECIPES_RAG_THRESHOLD_TARGET_VIOLATES",
+    "RECIPES_RAG_REPHRASING_BOUND",
+    "RECIPES_RAG_TOPIC_AGREEMENT_BOUND",
+    "RECIPES_RAG_JUDGE_MAX_ATTEMPTS",
+    "RECIPES_RAG_JUDGE_BACKOFF_CAP_S",
+    "RECIPES_RAG_PARSER_MODEL_ID",
+    "RECIPES_RAG_ANSWER_MODEL_ID",
     "AWS_REGION",
     "AWS_PROFILE",
 )
@@ -64,6 +79,18 @@ def test_aws_settings_use_standard_names(monkeypatch: pytest.MonkeyPatch) -> Non
         ("RECIPES_RAG_BGE_BATCH_SIZE", "-1", "bge_batch_size"),
         ("RECIPES_RAG_QWEN_BATCH_SIZE", "many", "qwen_batch_size"),
         ("RECIPES_RAG_LOCAL_DEVICE", "tpu", "local_device"),
+        ("RECIPES_RAG_LLM_JUDGE_BACKEND", "openai", "llm_judge_backend"),
+        ("RECIPES_RAG_LLM_JUDGE_CONCURRENCY", "0", "llm_judge_concurrency"),
+        ("RECIPES_RAG_LLM_JUDGE_CONCURRENCY", "17", "llm_judge_concurrency"),
+        ("RECIPES_RAG_JUDGE_TIMEOUT_S", "0", "judge_timeout_s"),
+        ("RECIPES_RAG_JUDGE_BUDGET_USD", "0", "judge_budget_usd"),
+        ("RECIPES_RAG_THRESHOLD_TARGET_SATISFIES", "0", "threshold_target_satisfies"),
+        ("RECIPES_RAG_THRESHOLD_TARGET_SATISFIES", "1", "threshold_target_satisfies"),
+        ("RECIPES_RAG_THRESHOLD_TARGET_VIOLATES", "1.5", "threshold_target_violates"),
+        ("RECIPES_RAG_REPHRASING_BOUND", "0", "rephrasing_bound"),
+        ("RECIPES_RAG_TOPIC_AGREEMENT_BOUND", "1", "topic_agreement_bound"),
+        ("RECIPES_RAG_JUDGE_MAX_ATTEMPTS", "0", "judge_max_attempts"),
+        ("RECIPES_RAG_JUDGE_BACKOFF_CAP_S", "0", "judge_backoff_cap_s"),
     ],
 )
 def test_invalid_value_names_the_field(
@@ -86,3 +113,31 @@ def test_settings_are_frozen() -> None:
     assert isinstance(settings, Settings)
     with pytest.raises(ValueError, match="frozen"):
         settings.embed_chunk_size = 1
+
+
+def test_evaluation_defaults() -> None:
+    settings = get_settings(env_file=None)
+    assert settings.llm_judge_model == "claude-sonnet-4-6"
+    assert settings.bedrock_judge_model_id == "eu.anthropic.claude-sonnet-4-6"
+    assert settings.llm_judge_backend == "claude_code"
+    assert settings.claude_code_path == "claude"
+    assert settings.llm_judge_concurrency == 4
+    assert settings.judge_timeout_s == 120
+    assert settings.judge_budget_usd == 40
+    assert settings.threshold_target_satisfies == 0.95
+    assert settings.threshold_target_violates == 0.90
+    assert settings.rephrasing_bound == 0.80
+    assert settings.topic_agreement_bound == 0.70
+    assert settings.judge_max_attempts == 5
+    assert settings.judge_backoff_cap_s == 60
+    haiku = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    assert settings.parser_model_id == haiku
+    assert settings.answer_model_id == haiku
+
+
+def test_evaluation_settings_use_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RECIPES_RAG_LLM_JUDGE_BACKEND", "bedrock")
+    monkeypatch.setenv("RECIPES_RAG_LLM_JUDGE_CONCURRENCY", "16")
+    settings = get_settings(env_file=None)
+    assert settings.llm_judge_backend == "bedrock"
+    assert settings.llm_judge_concurrency == 16

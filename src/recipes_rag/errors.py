@@ -31,3 +31,35 @@ class DatabaseError(RecipesRagError):
 
 class EmbeddingError(RecipesRagError):
     """An embedding model cannot be loaded or fails systemically (every recipe of a chunk)."""
+
+
+class TopicListError(RecipesRagError):
+    """The topic list is missing or violates a validation rule."""
+
+
+class EvalInputError(RecipesRagError):
+    """An evaluation sheet or file is invalid, or the sample and the database disagree on ids."""
+
+
+class ResultError(RecipesRagError):
+    """A variant output violates the contract, or a result for (run, query, variant) already exists."""
+
+
+class JudgeConfigError(RecipesRagError):
+    """A judge model or backend is unavailable or misconfigured (missing package, sign-in, access)."""
+
+
+class UsageLimitError(RecipesRagError):
+    """The judging backend reports a usage or rate limit; the run stops and can be resumed."""
+
+
+class ContextLeakError(RecipesRagError):
+    """A judging call carried more input tokens than the judge prompt explains (FR-022a)."""
+
+
+class JudgeCallError(RecipesRagError):
+    """A judging call kept failing after the allowed retries."""
+
+
+class FreezeError(RecipesRagError):
+    """An input of the frozen evaluation set changed after the freeze, or a freeze is not allowed."""
