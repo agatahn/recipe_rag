@@ -58,7 +58,12 @@ class ContextLeakError(RecipesRagError):
 
 
 class JudgeCallError(RecipesRagError):
-    """A judging call kept failing after the allowed retries."""
+    """A judging call failed. With a `reason` (`timeout`, `throttled`) it kept failing after the allowed
+    retries and is recorded as a retryable failure; without one it is unexpected and stops the run."""
+
+    def __init__(self, message: str, *, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class FreezeError(RecipesRagError):

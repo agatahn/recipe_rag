@@ -1,0 +1,15 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "duration_ms": 1310,
+  "result": "{\"answer\": \"yes\"}",
+  "structured_output": {"answer": "yes"},
+  "total_cost_usd": 0.0031,
+  "usage": {
+    "input_tokens": 3,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 842,
+    "output_tokens": 9
+  }
+}

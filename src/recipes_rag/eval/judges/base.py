@@ -13,12 +13,14 @@ from decimal import Decimal
 from typing import Literal, Protocol
 
 from recipes_rag.config import Settings
+from recipes_rag.core.llm_calls import ModelCall
 from recipes_rag.errors import JudgeConfigError
 
 REVISION_LENGTH = 7
 REGION_PREFIX = re.compile(r"^[a-z]{2,6}\.(?=anthropic\.)")
 VERSION_SUFFIX = re.compile(r"-v\d+(?::\d+)?$")
 PROVIDER_PREFIX = "anthropic."
+LLM_VARIANT = "judge:llm"
 
 FailureReason = Literal["timeout", "throttled", "invalid_reply", "context_leak", "too_long"]
 
@@ -81,13 +83,21 @@ class LlmReply:
     cost_equivalent_usd: Decimal | None = None
 
 
+@dataclass(frozen=True)
+class JudgeResult:
+    """What one judge call produced for one recipe: raw judgments and failed attempts (J3)."""
+
+    judgments: list[Judgment]
+    failures: list[JudgmentFailure]
+
+
 class ConstraintJudge(Protocol):
     """Decider, or the FR-021a replacement."""
 
     @property
     def version(self) -> str: ...
 
-    def judge(self, recipe: RecipeText, questions: Sequence[Question]) -> list[Judgment]: ...
+    def judge(self, recipe: RecipeText, questions: Sequence[Question], *, run_id: str) -> JudgeResult: ...
 
 
 class LlmBackend(Protocol):
@@ -96,6 +106,26 @@ class LlmBackend(Protocol):
     name: str
 
     def complete(self, system: str, user: str, schema: Mapping[str, object]) -> LlmReply: ...
+
+
+def reply_to_call(
+    reply: LlmReply, *, run_id: str, query_id: str, step: str, status: Literal["ok", "error"] = "ok"
+) -> ModelCall:
+    """The `llm_calls` record of one judge call (FR-010): subscription calls cost 0, keep the list price."""
+    return ModelCall(
+        run_id=run_id,
+        query_id=query_id,
+        variant=LLM_VARIANT,
+        step=step,
+        model=reply.model,
+        backend=reply.backend,
+        tokens_in=reply.tokens_in,
+        tokens_out=reply.tokens_out,
+        latency_ms=reply.latency_ms,
+        cost_usd=reply.cost_usd,
+        cost_equivalent_usd=reply.cost_equivalent_usd,
+        status=status,
+    )
 
 
 def render_recipe(recipe: RecipeText) -> str:
