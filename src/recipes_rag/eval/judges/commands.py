@@ -12,14 +12,15 @@ import argparse
 import logging
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
 
 from recipes_rag.config import Settings
 from recipes_rag.core.llm_calls import ModelCall, record_call
 from recipes_rag.db import apply_schema, connect
-from recipes_rag.dictionary import load_dictionary
+from recipes_rag.dictionary import Diet, load_dictionary
 from recipes_rag.errors import EvalInputError
 from recipes_rag.eval import paths
 from recipes_rag.eval.guide import load_guide
@@ -29,7 +30,13 @@ from recipes_rag.eval.judges.cache import PostgresJudgmentCache
 from recipes_rag.eval.judges.claude_code import ClaudeCodeBackend
 from recipes_rag.eval.judges.llm import reply_schema
 from recipes_rag.eval.judges.pairs import build_plan, read_pool
-from recipes_rag.eval.judges.runner import RunSummary, judge_pairs, judge_with_decider, project_cost
+from recipes_rag.eval.judges.runner import (
+    LlmTask,
+    RunSummary,
+    judge_pairs,
+    judge_with_decider,
+    project_cost,
+)
 from recipes_rag.eval.store import fetch_recipe_texts, read_queries
 
 log = logging.getLogger(__name__)
@@ -96,14 +103,18 @@ def run_check(args: argparse.Namespace, settings: Settings) -> bool:
 
 def _log_summary(summary: RunSummary) -> None:
     log.info(
-        "judge run %s: %s pairs, %s already done, %s judged, %s calls, failures %s, %s remaining; "
+        "judge run %s: %s pairs (depth %s), %s already done, %s judged, %s calls in %.1f s, "
+        "failures %s (%s permanent), %s remaining; "
         "tokens %s in / %s out, billed %s USD, list-price equivalent %s USD",
         summary.run_id,
         summary.requested,
+        summary.depth,
         summary.cached,
         summary.judged,
         summary.calls,
+        summary.elapsed_s,
         summary.failures or "none",
+        summary.permanent,
         summary.remaining,
         summary.tokens_in,
         summary.tokens_out,
@@ -112,6 +123,8 @@ def _log_summary(summary: RunSummary) -> None:
     )
     if summary.stopped == "usage_limit":
         log.warning("stopped at the usage limit; %s pairs remain, rerun to resume", summary.remaining)
+    if summary.stopped == "budget":
+        log.warning("stopped at the cost budget; %s pairs remain", summary.remaining)
     if summary.stopped == "context_leak":
         log.error("stopped on a context leak; %s judgments of this run were discarded", summary.discarded)
 
@@ -121,12 +134,14 @@ def run_judging(args: argparse.Namespace, settings: Settings) -> bool:
     dictionary = load_dictionary()
     splits = [args.split] if args.split else ["dev", "test"]
     sources = args.source or list(SOURCES)
+    llm_diets = [Diet(value) for value in args.llm_diet or []]
     with connect(settings) as conn:
         apply_schema(conn)
         queries = [q for q in read_queries(conn) if q.split in splits]
         pool = read_pool(conn, splits=splits, sources=sources, depth=args.depth)
-        plan = build_plan(queries, pool, dictionary, guide)
-        if not plan.llm_tasks:
+        plan = build_plan(queries, pool, dictionary, guide, llm_diets=llm_diets)
+        has_work = bool(plan.recipe_questions) if args.judge == "decider" else bool(plan.llm_tasks)
+        if not has_work:
             log.info(
                 "no pairs to judge: eval.reference has no rows for splits %s and sources %s "
                 "(run `reference build` first)",
@@ -147,43 +162,86 @@ def run_judging(args: argparse.Namespace, settings: Settings) -> bool:
             )
         else:
             summary = _run_llm(args, settings, conn, plan.llm_tasks, recipes, guide, cache, run_id)
+        summary = replace(summary, depth=args.depth)
         _log_summary(summary)
-    return summary.stopped != "context_leak"
+    return summary.stopped not in {"context_leak", "budget"}
 
 
 def _run_llm(args, settings, conn, tasks, recipes, guide, cache, run_id) -> RunSummary:
     check_judge_model(settings)
     backend_name = args.backend or settings.llm_judge_backend
     backend = FACTORIES.claude(settings) if backend_name == "claude_code" else FACTORIES.bedrock(settings)
+    budget = Decimal(str(settings.judge_budget_usd))
 
     def record(call: ModelCall) -> None:
         record_call(conn, call)
         conn.commit()
 
-    chosen = tasks
-    if args.measure_one:
-        first = tasks[0].query_id
-        chosen = [t for t in tasks if t.query_id == first]
-        log.info("measuring one query (%s): %s of %s pairs", first, len(chosen), len(tasks))
-    try:
-        summary = judge_pairs(
+    def judge(chosen: list[LlmTask], run: str) -> RunSummary:
+        return judge_pairs(
             chosen,
             recipes=recipes,
             backend=backend,
             guide=guide,
             cache=cache,
             record=record,
-            run_id=run_id,
+            run_id=run,
             concurrency=settings.llm_judge_concurrency,
             model=settings.llm_judge_model,
+            budget_usd=budget,
         )
+
+    first = tasks[0].query_id
+    sample = [t for t in tasks if t.query_id == first]
+    try:
+        if args.measure_one:
+            log.info("measuring one query (%s): %s of %s pairs", first, len(sample), len(tasks))
+            summary = judge(sample, run_id)
+            _log_projection(summary, len(tasks))
+            return summary
+        if backend_name == "bedrock":
+            measured = judge(sample, run_id)
+            pending = len(tasks) - measured.cached - measured.judged
+            if measured.stopped is not None or pending <= 0:
+                return measured
+            if measured.judged:
+                projection = project_cost(measured, pending)
+                _log_projection(measured, pending)
+                if projection.cost_usd > budget:
+                    log.error(
+                        "the projected cost %.2f USD for %s pairs is above the budget of %s USD; "
+                        "nothing more was judged (raise RECIPES_RAG_JUDGE_BUDGET_USD or lower --depth)",
+                        projection.cost_usd,
+                        pending,
+                        budget,
+                    )
+                    return replace(measured, stopped="budget")
+            return _merge(measured, judge(tasks, run_id))
+        return judge(tasks, run_id)
     finally:
         close = getattr(backend, "close", None)
         if callable(close):
             close()
-    if args.measure_one:
-        _log_projection(summary, len(tasks))
-    return summary
+
+
+def _merge(first: RunSummary, second: RunSummary) -> RunSummary:
+    """One summary for a measuring pass followed by the full pass over the same pairs."""
+    failures = dict(first.failures)
+    for reason, count in second.failures.items():
+        failures[reason] = failures.get(reason, 0) + count
+    return replace(
+        second,
+        cached=second.cached - first.judged,
+        judged=first.judged + second.judged,
+        calls=first.calls + second.calls,
+        failures=failures,
+        tokens_in=first.tokens_in + second.tokens_in,
+        tokens_out=first.tokens_out + second.tokens_out,
+        cost_usd=first.cost_usd + second.cost_usd,
+        cost_equivalent_usd=first.cost_equivalent_usd + second.cost_equivalent_usd,
+        permanent=first.permanent + second.permanent,
+        elapsed_s=first.elapsed_s + second.elapsed_s,
+    )
 
 
 def _log_projection(summary: RunSummary, pairs: int) -> None:
@@ -192,12 +250,13 @@ def _log_projection(summary: RunSummary, pairs: int) -> None:
         return
     projection = project_cost(summary, pairs)
     log.info(
-        "projection for %s pairs: %s calls, %s input and %s output tokens, billed %s USD, "
+        "projection for %s pairs: %s calls, %s input and %s output tokens, about %.0f s, billed %s USD, "
         "list-price equivalent %s USD",
         pairs,
         projection.calls,
         projection.tokens_in,
         projection.tokens_out,
+        projection.seconds,
         projection.cost_usd,
         projection.cost_equivalent_usd,
     )
@@ -224,5 +283,11 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     run.add_argument("--split", choices=["dev", "test"], default=None)
     run.add_argument(
         "--depth", type=int, default=DEFAULT_DEPTH, help="ranks taken from each pool (default 100)"
+    )
+    run.add_argument(
+        "--llm-diet",
+        action="append",
+        choices=[d.value for d in Diet],
+        help="a diet the LLM judges instead of the Decider (repeatable; default none)",
     )
     run.set_defaults(run=run_judging)

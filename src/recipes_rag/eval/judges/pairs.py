@@ -9,18 +9,19 @@ description in the annotation guide.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from psycopg import Connection
 
-from recipes_rag.dictionary import Dictionary, resolve_name
+from recipes_rag.dictionary import Dictionary, Diet, resolve_name
 from recipes_rag.eval.guide import Guide, build_questions
 from recipes_rag.eval.judges.base import Question
 from recipes_rag.eval.judges.runner import LlmTask
 from recipes_rag.eval.queries.model import EvalQuery
 
-NO_TOPIC_SOURCES = frozenset({"empty_check"})
+# the topic judge grades the unfiltered pool and the rejected sample, never the empty-query control set
+TOPIC_SOURCES = frozenset({"pool_unfiltered", "rejected"})
 
 POOL_SQL = """
     SELECT r.query_id, r.source, r.recipe_id
@@ -44,7 +45,7 @@ class JudgingPlan:
 
     @property
     def recipe_ids(self) -> list[int]:
-        return sorted({task.recipe_id for task in self.llm_tasks})
+        return sorted({task.recipe_id for task in self.llm_tasks} | set(self.recipe_questions))
 
 
 def read_pool(
@@ -74,8 +75,16 @@ def _constraint_questions(query: EvalQuery, dictionary: Dictionary, guide: Guide
 
 
 def build_plan(
-    queries: Sequence[EvalQuery], pool: Sequence[PoolRow], dictionary: Dictionary, guide: Guide
+    queries: Sequence[EvalQuery],
+    pool: Sequence[PoolRow],
+    dictionary: Dictionary,
+    guide: Guide,
+    llm_diets: Collection[Diet] = (),
 ) -> JudgingPlan:
+    """The pairs of both judges. The Decider answers every constraint question of every pooled recipe;
+    the LLM judge gets the topic question and the diet questions of `llm_diets` (the diets on which the
+    Decider failed validation, DP-013), nothing else."""
+    llm_questions = {f"diet:{diet.value}" for diet in llm_diets}
     by_id = {q.query_id: q for q in queries}
     questions_of: dict[str, list[Question]] = {}
     tasks: dict[tuple[int, str], LlmTask] = {}
@@ -87,14 +96,19 @@ def build_plan(
         if query.query_id not in questions_of:
             questions_of[query.query_id] = _constraint_questions(query, dictionary, guide)
         for question in questions_of[query.query_id]:
-            tasks.setdefault(
-                (row.recipe_id, question.question_id),
-                LlmTask(
-                    row.recipe_id, question.question_id, query.query_id, "constraint", question=question.text
-                ),
-            )
+            if question.question_id in llm_questions:
+                tasks.setdefault(
+                    (row.recipe_id, question.question_id),
+                    LlmTask(
+                        row.recipe_id,
+                        question.question_id,
+                        query.query_id,
+                        "constraint",
+                        question=question.text,
+                    ),
+                )
             per_recipe.setdefault(row.recipe_id, {}).setdefault(question.question_id, question)
-        if query.kind == "feasible" and row.source not in NO_TOPIC_SOURCES:
+        if query.kind == "feasible" and row.source in TOPIC_SOURCES:
             topic_id = f"topic:{query.query_id}"
             tasks.setdefault(
                 (row.recipe_id, topic_id),

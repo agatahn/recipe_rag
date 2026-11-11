@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import psycopg
 import pytest
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from recipes_rag.core.contradictions import Constraints
@@ -627,49 +628,315 @@ def test_postgres_cache_commits_every_write(eval_conn: psycopg.Connection, pg_ur
     assert cache.discard_run("rx") == 1
 
 
-# --- judge run end to end (T069) ------------------------------------------------------------
+# --- reference lists (T073) ----------------------------------------------------------------
+
+DIMENSIONS = {"titan": 1024, "bge": 384, "qwen": 1024}
+N_FIXTURE = 300
 
 
-def _judge_setup(eval_conn: psycopg.Connection, tmp_path, monkeypatch: pytest.MonkeyPatch, pg_url: str):
-    from decimal import Decimal
+def _fake_vector(text: str, dimension: int):
+    import zlib
 
+    import numpy as np
+
+    seed = zlib.crc32(text.encode("utf-8"))
+    return np.random.default_rng(seed).standard_normal(dimension).astype(np.float32)
+
+
+class _FakeEncoder:
+    def __init__(self, key: str) -> None:
+        self.key = key
+        self.queries: list[str] = []
+
+    def encode_query(self, query: str):
+        self.queries.append(query)
+        return _fake_vector(f"query:{query}", DIMENSIONS[self.key])
+
+
+@pytest.fixture
+def pool_db(eval_conn: psycopg.Connection):
+    """300 recipes with fake vectors in all three columns, tags and a matching ground truth."""
+    for recipe_id in range(1, N_FIXTURE + 1):
+        lemon = recipe_id % 4 == 0
+        terms = ["egg"] if recipe_id % 2 == 0 else ["rice"]
+        diets = ["vegetarian"] if recipe_id % 3 else ["vegan", "vegetarian"]
+        eval_conn.execute(
+            "INSERT INTO recipes (id, title, ingredients, directions, text, ingredient_terms,"
+            " all_terms, diets, emb_titan, emb_titan_tokens, emb_bge, emb_qwen)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 10, %s, %s)",
+            (
+                recipe_id,
+                "Lemon Cake" if lemon else f"Dish {recipe_id}",
+                ["1 cup flour"],
+                ["Mix."],
+                f"recipe {recipe_id}",
+                terms,
+                terms,
+                diets,
+                _fake_vector(f"titan:{recipe_id}", 1024),
+                _fake_vector(f"bge:{recipe_id}", 384),
+                _fake_vector(f"qwen:{recipe_id}", 1024),
+            ),
+        )
+        eval_conn.execute(
+            "INSERT INTO eval.ground_truth (recipe_id, ner, ingredient_terms, all_terms, diets,"
+            " diets_unknown, terms_unknown) VALUES (%s, '{}', %s, %s, %s, '{}', %s)",
+            (recipe_id, terms, terms, diets, ["egg"] if recipe_id in (10, 20, 30) else []),
+        )
+    eval_conn.commit()
+    return eval_conn
+
+
+def _reference_query(query_id: str, kind: str, **constraints):
+    from recipes_rag.eval.queries.model import EvalQuery, QueryConstraints
+
+    base = {
+        "topic": "cake" if kind == "feasible" else None,
+        "search_text": "lemon cake",
+        "keywords": ["lemon", "cake"],
+        "diets": ["vegan"],
+        "exclude_ingredients": [],
+        "require_ingredients": [],
+    }
+    base.update(constraints)
+    return EvalQuery(
+        query_id=query_id,
+        text="free text",
+        kind=kind,  # type: ignore[arg-type]
+        split="dev",
+        topic_kind="concrete" if kind == "feasible" else None,
+        constraints=QueryConstraints.model_validate(base),
+        candidate_count=None if kind == "contradiction" else 60,
+        template_id="t",
+        status="active",
+    )
+
+
+def _encoders():
+    return {key: _FakeEncoder(key) for key in DIMENSIONS}
+
+
+def _rows(conn: psycopg.Connection, query_id: str, source: str) -> list[tuple[int, int]]:
+    return conn.execute(
+        "SELECT rank, recipe_id FROM eval.reference WHERE query_id = %s AND source = %s ORDER BY rank",
+        (query_id, source),
+    ).fetchall()
+
+
+def test_channel_sql_has_no_where_and_never_mentions_tags(pool_db: psycopg.Connection) -> None:
+    from recipes_rag.core.embeddings import MODELS
+    from recipes_rag.eval import reference
+
+    for key in DIMENSIONS:
+        text = reference.channel_sql(MODELS[key]).as_string(pool_db).lower()
+        assert "where" not in text
+        assert not any(word in text for word in ("diets", "terms", "ground_truth"))
+    fts = reference.FTS_SQL.as_string(pool_db).lower()
+    assert not any(word in fts for word in ("diets", "terms", "ground_truth"))
+
+
+def test_exact_vector_search_returns_the_true_nearest_neighbours(pool_db: psycopg.Connection) -> None:
+    import numpy as np
+
+    from recipes_rag.core.embeddings import MODELS
+    from recipes_rag.eval import reference
+
+    query = _fake_vector("query:lemon cake", 384)
+    found = reference.channel_top(pool_db, MODELS["bge"], query, k=25)
+    vectors = np.stack([_fake_vector(f"bge:{i}", 384) for i in range(1, N_FIXTURE + 1)])
+    cosine = 1 - (vectors @ query) / (np.linalg.norm(vectors, axis=1) * np.linalg.norm(query))
+    expected = [int(i) + 1 for i in np.argsort(cosine, kind="stable")[:25]]
+    assert found == expected
+
+
+def test_membership_does_not_depend_on_tags(pool_db: psycopg.Connection) -> None:
+    import random
+
+    from recipes_rag.dictionary import load_dictionary
+    from recipes_rag.eval import reference, store
+
+    dictionary = load_dictionary()
+    query = _reference_query("dev-feasible-01", "feasible", require_ingredients=["egg"])
+    store.write_queries(pool_db, [query])
+    reference.build_reference(pool_db, [query], _encoders(), dictionary)
+    before = _rows(pool_db, "dev-feasible-01", "pool_unfiltered")
+    assert before
+    rng = random.Random(7)
+    for recipe_id in range(1, N_FIXTURE + 1):
+        pool_db.execute(
+            "UPDATE recipes SET diets = %s, ingredient_terms = %s, all_terms = %s WHERE id = %s",
+            (
+                rng.sample(["vegan", "vegetarian", "gluten_free"], rng.randint(0, 3)),
+                rng.sample(["egg", "rice", "milk"], rng.randint(0, 3)),
+                rng.sample(["egg", "rice", "milk", "dairy"], rng.randint(0, 4)),
+                recipe_id,
+            ),
+        )
+    reference.build_reference(pool_db, [query], _encoders(), dictionary)
+    assert _rows(pool_db, "dev-feasible-01", "pool_unfiltered") == before
+
+
+def test_a_feasible_query_gets_a_pool_and_rejected_and_a_rebuild_replaces_them(
+    pool_db: psycopg.Connection,
+) -> None:
+    from recipes_rag.dictionary import load_dictionary
+    from recipes_rag.eval import reference, store
+
+    dictionary = load_dictionary()
+    query = _reference_query("dev-feasible-01", "feasible", require_ingredients=["egg"])
+    store.write_queries(pool_db, [query])
+    summary = reference.build_reference(pool_db, [query], _encoders(), dictionary)
+    pool = _rows(pool_db, "dev-feasible-01", "pool_unfiltered")
+    rejected = _rows(pool_db, "dev-feasible-01", "rejected")
+    assert summary.queries == 1
+    assert summary.rows == {"pool_unfiltered": len(pool), "rejected": len(rejected), "empty_check": 0}
+    assert 0 < len(pool) <= 400
+    assert [r for r, _ in pool] == list(range(1, len(pool) + 1))
+    assert 0 < len(rejected) <= 10
+    assert {recipe for _, recipe in rejected} <= {recipe for _, recipe in pool}
+    tags = store.read_system_tags(pool_db)
+    for _, recipe in rejected:  # each rejected recipe fails the tags: no vegan diet or no egg
+        assert not ("egg" in tags[recipe].ingredient_terms and Diet.VEGAN in tags[recipe].diets)
+    channels = pool_db.execute(
+        "SELECT channels FROM eval.reference"
+        " WHERE query_id = 'dev-feasible-01' AND source = 'pool_unfiltered'"
+    ).fetchall()
+    assert all(set(c[0]) <= {"titan", "bge", "qwen", "fts"} and c[0] for c in channels)
+    reference.build_reference(pool_db, [query], _encoders(), dictionary)
+    assert _rows(pool_db, "dev-feasible-01", "pool_unfiltered") == pool  # replaced, not appended
+    assert not _rows(pool_db, "dev-feasible-01", "empty_check")
+
+
+def test_an_empty_query_gets_an_empty_check_with_contested_recipes(pool_db: psycopg.Connection) -> None:
+    from recipes_rag.dictionary import load_dictionary
+    from recipes_rag.eval import reference, store
+
+    query = _reference_query("dev-empty-01", "empty", require_ingredients=["egg"])
+    store.write_queries(pool_db, [query])
+    reference.build_reference(pool_db, [query], _encoders(), load_dictionary())
+    control = {recipe for _, recipe in _rows(pool_db, "dev-empty-01", "empty_check")}
+    assert {10, 20, 30} <= control  # the contested-term recipes are in the set whatever the search found
+    assert not _rows(pool_db, "dev-empty-01", "pool_unfiltered")
+    assert not _rows(pool_db, "dev-empty-01", "rejected")
+
+
+def test_contradictions_and_replaced_queries_get_no_lists(pool_db: psycopg.Connection) -> None:
+    from recipes_rag.dictionary import load_dictionary
+    from recipes_rag.eval import reference, store
+
+    contradiction = _reference_query("dev-contradiction-01", "contradiction", require_ingredients=["egg"])
+    replaced = _reference_query("dev-feasible-02", "feasible").model_copy(update={"status": "replaced"})
+    store.write_queries(pool_db, [contradiction, replaced])
+    summary = reference.build_reference(pool_db, [contradiction, replaced], _encoders(), load_dictionary())
+    assert summary.queries == 0
+    assert pool_db.execute("SELECT count(*) FROM eval.reference").fetchone() == (0,)
+
+
+def test_the_encoders_receive_the_search_text_not_the_constraints(pool_db: psycopg.Connection) -> None:
+    from recipes_rag.dictionary import load_dictionary
+    from recipes_rag.eval import reference, store
+
+    query = _reference_query("dev-feasible-01", "feasible", require_ingredients=["egg"])
+    store.write_queries(pool_db, [query])
+    encoders = _encoders()
+    reference.build_reference(pool_db, [query], encoders, load_dictionary())
+    assert all(encoder.queries == ["lemon cake"] for encoder in encoders.values())
+
+
+@pytest.mark.parametrize("channel", ["titan", "bge", "qwen"])
+def test_build_refuses_when_an_embedding_column_has_nulls(pool_db: psycopg.Connection, channel: str) -> None:
+    from recipes_rag.dictionary import load_dictionary
+    from recipes_rag.eval import reference
+
+    nulling = {
+        "titan": sql.SQL("emb_titan = NULL, emb_titan_tokens = NULL"),
+        "bge": sql.SQL("emb_bge = NULL"),
+        "qwen": sql.SQL("emb_qwen = NULL"),
+    }[channel]
+    pool_db.execute(sql.SQL("UPDATE recipes SET {} WHERE id = 5").format(nulling))
+    pool_db.commit()
+    queries = [_reference_query("dev-feasible-01", "feasible")]
+    with pytest.raises(EvalInputError, match=channel):
+        reference.build_reference(pool_db, queries, _encoders(), load_dictionary())
+
+
+# --- judge run end to end (T069, T074) -----------------------------------------------------
+
+
+class _FakeLlm:
+    """A backend that answers every question and counts its calls."""
+
+    def __init__(self, name: str = "claude_code", cost: str = "0") -> None:
+        from decimal import Decimal
+
+        self.name = name
+        self.cost = Decimal(cost)
+        self.calls = 0
+
+    def complete(self, system, user, schema):
+        from decimal import Decimal
+
+        from recipes_rag.eval.judges.base import LlmReply
+
+        self.calls += 1
+        content = {"grade": 3} if "grade" in schema["properties"] else {"answer": "yes"}
+        return LlmReply(
+            content, "raw", "claude-sonnet-4-6", self.name, 900, 10, 5, self.cost, Decimal("0.004")
+        )
+
+    def close(self) -> None:
+        pass
+
+    def calibrate(self) -> int:
+        return 845
+
+
+class _FakeDecider:
+    version = "decider|repo@2b52a62|base@b1485b2|q1|guide2"
+
+    def __init__(self) -> None:
+        self.recipes: list[int] = []
+
+    def judge(self, recipe, questions, *, run_id):
+        from recipes_rag.eval.judges.base import JudgeResult, Judgment
+
+        self.recipes.append(recipe.recipe_id)
+        return JudgeResult(
+            [
+                Judgment(recipe.recipe_id, q.question_id, "decider", self.version, run_id, "yes", 0.9)
+                for q in questions
+            ],
+            [],
+        )
+
+
+def _judge_setup(
+    eval_conn: psycopg.Connection,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    pg_url: str,
+    *,
+    n_queries: int = 1,
+    bedrock_cost: str = "0",
+):
     from test_guide import _guide_text
 
     from recipes_rag.eval.judges import commands
-    from recipes_rag.eval.judges.base import LlmReply
     from recipes_rag.eval.queries.model import QueryConstraints
 
     guide = tmp_path / "guide.toml"
     guide.write_text(_guide_text(), encoding="utf-8")
     monkeypatch.setenv("RECIPES_RAG_DATABASE_URL", pg_url)
-
-    class FakeLlm:
-        name = "claude_code"
-
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def complete(self, system, user, schema):
-            self.calls += 1
-            content = {"grade": 3} if "grade" in schema["properties"] else {"answer": "yes"}
-            return LlmReply(
-                content, "raw", "claude-sonnet-4-6", "claude_code", 900, 10, 5, Decimal(0), Decimal("0.004")
-            )
-
-        def close(self) -> None:
-            pass
-
-        def calibrate(self) -> int:
-            return 845
-
-    llm = FakeLlm()
+    llm = _FakeLlm()
+    bedrock = _FakeLlm("bedrock", bedrock_cost)
+    decider = _FakeDecider()
     monkeypatch.setattr(
         commands,
         "FACTORIES",
         commands.Factories(
-            decider=lambda settings, version: pytest.fail("the Decider must not load for an LLM run"),
+            decider=lambda settings, version: decider,
             claude=lambda settings: llm,
-            bedrock=lambda settings: pytest.fail("Bedrock must not be used"),
+            bedrock=lambda settings: bedrock,
         ),
     )
     constraints = QueryConstraints(
@@ -680,12 +947,13 @@ def _judge_setup(eval_conn: psycopg.Connection, tmp_path, monkeypatch: pytest.Mo
         exclude_ingredients=[],
         require_ingredients=[],
     )
-    eval_conn.execute(
-        "INSERT INTO eval.queries (query_id, text, kind, split, topic_kind, constraints, candidate_count,"
-        " template_id, status)"
-        " VALUES ('dev-feasible-01', 'q', 'feasible', 'dev', 'concrete', %s, 60, 't', 'active')",
-        (Jsonb(constraints.model_dump(mode="json")),),
-    )
+    for number in range(1, n_queries + 1):
+        eval_conn.execute(
+            "INSERT INTO eval.queries (query_id, text, kind, split, topic_kind, constraints,"
+            " candidate_count, template_id, status)"
+            " VALUES (%s, 'q', 'feasible', 'dev', 'concrete', %s, 60, 't', 'active')",
+            (f"dev-feasible-{number:02d}", Jsonb(constraints.model_dump(mode="json"))),
+        )
     for recipe_id in (1, 2):
         eval_conn.execute(
             "INSERT INTO recipes (id, title, ingredients, directions, text, ingredient_terms,"
@@ -693,13 +961,20 @@ def _judge_setup(eval_conn: psycopg.Connection, tmp_path, monkeypatch: pytest.Mo
             " VALUES (%s, 'Cake', ARRAY['flour'], ARRAY['Bake.'], 'Cake', '{}', '{}', '{}')",
             (recipe_id,),
         )
-        eval_conn.execute(
-            "INSERT INTO eval.reference (query_id, source, rank, recipe_id)"
-            " VALUES ('dev-feasible-01', 'reference', %s, %s)",
-            (recipe_id, recipe_id),
-        )
+        for number in range(1, n_queries + 1):
+            eval_conn.execute(
+                "INSERT INTO eval.reference (query_id, source, rank, recipe_id)"
+                " VALUES (%s, 'pool_unfiltered', %s, %s)",
+                (f"dev-feasible-{number:02d}", recipe_id, recipe_id),
+            )
     eval_conn.commit()
-    return str(guide), llm
+    return str(guide), llm, bedrock, decider
+
+
+def _judge(guide: str, *args: str) -> int:
+    from recipes_rag.eval import cli
+
+    return cli.main(["judge", "--guide", guide, "run", *args])
 
 
 def test_judge_run_with_an_empty_reference_reports_zero_pairs(
@@ -711,44 +986,70 @@ def test_judge_run_with_an_empty_reference_reports_zero_pairs(
 ) -> None:
     import logging
 
-    from recipes_rag.eval import cli
-
-    guide, llm = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    guide, llm, _, decider = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
     eval_conn.execute("TRUNCATE eval.reference")
     eval_conn.commit()
     with caplog.at_level(logging.INFO):
-        assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm"]) == 0
+        assert _judge(guide, "--judge", "llm") == 0
+        assert _judge(guide, "--judge", "decider") == 0
     assert llm.calls == 0
-    assert any("no pairs to judge" in r.getMessage() for r in caplog.records)
+    assert decider.recipes == []
+    assert sum("no pairs to judge" in r.getMessage() for r in caplog.records) == 2
 
 
-def test_judge_run_llm_writes_judgments_and_call_records_and_a_rerun_makes_no_calls(
+def test_the_llm_judges_topics_by_default_and_the_assigned_diets_on_request(
     eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    from recipes_rag.eval import cli
-
-    guide, llm = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
-    assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm"]) == 0
-    assert llm.calls == 4  # two recipes x (diet:vegan + topic)
+    guide, llm, _, _ = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert _judge(guide, "--judge", "llm") == 0
+    assert llm.calls == 2  # two recipes x the topic question only
+    assert _judge(guide, "--judge", "llm", "--llm-diet", "vegan") == 0
+    assert llm.calls == 4  # the topic pairs are cached, only the two diet pairs were new
     answers = eval_conn.execute(
-        "SELECT question_id, answer, judge, judge_version FROM eval.judgments ORDER BY recipe_id, question_id"
+        "SELECT question_id, answer, judge FROM eval.judgments ORDER BY recipe_id, question_id"
     ).fetchall()
-    assert [(a[0], a[1], a[2]) for a in answers][:2] == [
+    assert [tuple(a) for a in answers][:2] == [
         ("diet:vegan", "yes", "llm"),
         ("topic:dev-feasible-01", "3", "llm"),
     ]
-    assert {a[3] for a in answers} == {"llm|claude-sonnet-4-6|claude_code|p1|guide2"}
-    calls = eval_conn.execute(
-        "SELECT variant, step, backend, status, cost_usd FROM llm_calls ORDER BY id"
-    ).fetchall()
+
+
+def test_judge_run_llm_records_every_call_and_a_rerun_makes_none(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, llm, _, _ = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert _judge(guide, "--judge", "llm", "--llm-diet", "vegan") == 0
+    assert llm.calls == 4
+    versions = {r[0] for r in eval_conn.execute("SELECT judge_version FROM eval.judgments").fetchall()}
+    assert versions == {"llm|claude-sonnet-4-6|claude_code|p1|guide2"}
+    calls = eval_conn.execute("SELECT variant, step, backend, status FROM llm_calls ORDER BY id").fetchall()
     assert len(calls) == 4
     assert {(c[0], c[2], c[3]) for c in calls} == {("judge:llm", "claude_code", "ok")}
     assert sorted({c[1] for c in calls}) == ["judge_constraint", "judge_topic"]
-    assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm"]) == 0
+    assert _judge(guide, "--judge", "llm", "--llm-diet", "vegan") == 0
     assert llm.calls == 4  # the second run asked nothing
 
 
-def test_judge_run_measure_one_prints_a_projection(
+def test_the_decider_answers_every_constraint_question_once(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, llm, _, decider = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert _judge(guide, "--judge", "decider") == 0
+    assert sorted(decider.recipes) == [1, 2]  # one model call per recipe
+    rows = eval_conn.execute(
+        "SELECT recipe_id, question_id, judge, confidence FROM eval.judgments"
+    ).fetchall()
+    assert sorted((r[0], r[1], r[2]) for r in rows) == [
+        (1, "diet:vegan", "decider"),
+        (2, "diet:vegan", "decider"),
+    ]
+    assert all(r[3] == pytest.approx(0.9) for r in rows)
+    assert llm.calls == 0
+    assert _judge(guide, "--judge", "decider") == 0
+    assert sorted(decider.recipes) == [1, 2]  # nothing was asked again
+
+
+def test_depth_limits_the_pools_and_is_recorded_in_the_summary(
     eval_conn: psycopg.Connection,
     pg_url: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -757,9 +1058,92 @@ def test_judge_run_measure_one_prints_a_projection(
 ) -> None:
     import logging
 
-    from recipes_rag.eval import cli
-
-    guide, _llm = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    guide, llm, _, _ = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
     with caplog.at_level(logging.INFO):
-        assert cli.main(["judge", "--guide", guide, "run", "--judge", "llm", "--measure-one"]) == 0
-    assert any("projection for 4 pairs" in r.getMessage() for r in caplog.records)
+        assert _judge(guide, "--judge", "llm", "--depth", "1") == 0
+    assert llm.calls == 1  # only the recipe at rank 1
+    assert any("(depth 1)" in r.getMessage() for r in caplog.records)
+
+
+def test_measure_one_prints_calls_tokens_time_and_the_projection(
+    eval_conn: psycopg.Connection,
+    pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    guide, llm, _, _ = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url, n_queries=3)
+    with caplog.at_level(logging.INFO):
+        assert _judge(guide, "--judge", "llm", "--measure-one") == 0
+    assert llm.calls == 2  # the first query only
+    message = next(r.getMessage() for r in caplog.records if "projection for" in r.getMessage())
+    assert "projection for 6 pairs: 6 calls, 5400 input and 60 output tokens" in message
+    assert " s," in message
+
+
+def test_a_bedrock_projection_above_the_budget_stops_before_the_full_pass(
+    eval_conn: psycopg.Connection,
+    pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    monkeypatch.setenv("RECIPES_RAG_JUDGE_BUDGET_USD", "0.0012")
+    guide, _, bedrock, _ = _judge_setup(
+        eval_conn, tmp_path, monkeypatch, pg_url, n_queries=3, bedrock_cost="0.0005"
+    )
+    with caplog.at_level(logging.INFO):
+        assert _judge(guide, "--judge", "llm", "--backend", "bedrock") == 1
+    assert bedrock.calls == 2  # only the measured query; the other four pairs were not asked
+    assert any("above the budget" in r.getMessage() for r in caplog.records)
+    assert eval_conn.execute("SELECT count(*) FROM eval.judgments").fetchone() == (2,)
+
+
+def test_a_bedrock_run_stops_once_the_recorded_cost_reaches_the_budget(
+    eval_conn: psycopg.Connection,
+    pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    monkeypatch.setenv("RECIPES_RAG_JUDGE_BUDGET_USD", "0.0007")
+    guide, _, bedrock, _ = _judge_setup(
+        eval_conn, tmp_path, monkeypatch, pg_url, n_queries=1, bedrock_cost="0.0005"
+    )
+    with caplog.at_level(logging.INFO):
+        assert _judge(guide, "--judge", "llm", "--backend", "bedrock") == 1
+    assert bedrock.calls == 2  # 0.0005 < 0.0007 <= 0.0010, so the budget stops the pass after two calls
+    assert any("stopped at the cost budget" in r.getMessage() for r in caplog.records)
+
+
+def test_reference_build_writes_the_lists_and_refuses_without_vectors(
+    pool_db: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from recipes_rag.eval import cli, reference_job, store
+
+    monkeypatch.setenv("RECIPES_RAG_DATABASE_URL", pg_url)
+    query = _reference_query("dev-feasible-01", "feasible", require_ingredients=["egg"])
+    store.write_queries(pool_db, [query])
+    pool_db.commit()
+    fakes = {key: _FakeEncoder(key) for key in DIMENSIONS}
+    monkeypatch.setattr(
+        reference_job,
+        "ENCODERS",
+        reference_job.EncoderFactories(
+            titan=lambda settings: fakes["titan"],
+            bge=lambda settings: fakes["bge"],
+            qwen=lambda settings: fakes["qwen"],
+        ),
+    )
+    assert cli.main(["reference", "build"]) == 0
+    assert _rows(pool_db, "dev-feasible-01", "pool_unfiltered")
+    assert _rows(pool_db, "dev-feasible-01", "rejected")
+    pool_db.execute("UPDATE recipes SET emb_bge = NULL WHERE id = 5")
+    pool_db.commit()
+    assert cli.main(["reference", "build"]) == 2

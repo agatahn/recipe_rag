@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -62,8 +63,17 @@ class MemoryCache:
         return added
 
     def store_failures(self, failures: Sequence[JudgmentFailure]) -> int:
-        self.failures.extend(failures)
-        return len(failures)
+        permanent = 0
+        for f in failures:
+            earlier_runs = {
+                x.run_id
+                for x in self.failures
+                if (x.recipe_id, x.question_id, x.reason) == (f.recipe_id, f.question_id, f.reason)
+            } - {f.run_id}
+            is_permanent = f.permanent or (f.reason == "invalid_reply" and len(earlier_runs) + 1 >= 3)
+            self.failures.append(replace(f, permanent=is_permanent))
+            permanent += int(is_permanent)
+        return permanent
 
     def discard_run(self, run_id: str) -> int:
         self.discarded.append(run_id)
@@ -76,7 +86,10 @@ class MemoryCache:
 class FakeBackend:
     name = "claude_code"
 
-    def __init__(self, *, delay: float = 0.0, errors: Mapping[int, Exception] | None = None) -> None:
+    def __init__(
+        self, *, delay: float = 0.0, errors: Mapping[int, Exception] | None = None, cost: Decimal = Decimal(0)
+    ) -> None:
+        self.cost = cost
         self.delay = delay
         self.errors = dict(errors or {})
         self.calls: list[tuple[str, str]] = []
@@ -108,7 +121,7 @@ class FakeBackend:
                 tokens_in=900,
                 tokens_out=10,
                 latency_ms=5,
-                cost_usd=Decimal(0),
+                cost_usd=self.cost,
                 cost_equivalent_usd=Decimal("0.004"),
             )
         finally:
@@ -142,6 +155,7 @@ def run(
     *,
     concurrency: int = 2,
     run_id: str = "run-1",
+    budget_usd: Decimal | None = None,
 ) -> RunSummary:
     sink = calls if calls is not None else []
     return judge_pairs(
@@ -154,6 +168,7 @@ def run(
         run_id=run_id,
         concurrency=concurrency,
         model=MODEL,
+        budget_usd=budget_usd,
     )
 
 
@@ -379,3 +394,45 @@ def test_the_decider_runner_records_too_long_as_permanent_failures() -> None:
     assert summary.judged == 1
     assert summary.failures == {"too_long": 1}
     assert cache.failures[0].permanent
+
+
+def test_the_run_stops_once_the_recorded_cost_reaches_the_budget(guide: Guide) -> None:
+    backend = FakeBackend(cost=Decimal("0.5"))
+    cache = MemoryCache()
+    summary = run(
+        [topic_task(i) for i in range(1, 7)], guide, backend, cache, concurrency=1, budget_usd=Decimal("1.2")
+    )
+    assert summary.stopped == "budget"
+    assert summary.calls == 3  # 3 x 0.5 = 1.5 >= 1.2, so nothing more is submitted
+    assert summary.judged == 3
+    assert summary.remaining == 3
+    assert summary.cost_usd == Decimal("1.5")
+    assert len(cache.judgments) == 3  # finished work is kept, a rerun resumes
+
+
+def test_a_run_below_the_budget_is_not_stopped(guide: Guide) -> None:
+    backend = FakeBackend(cost=Decimal("0.1"))
+    summary = run([topic_task(i) for i in range(1, 4)], guide, backend, budget_usd=Decimal("5"))
+    assert summary.stopped is None
+    assert summary.judged == 3
+
+
+def test_the_summary_carries_the_elapsed_time_and_the_projection_scales_it(guide: Guide) -> None:
+    summary = run([topic_task(i) for i in range(1, 5)], guide, FakeBackend(delay=0.02), concurrency=1)
+    assert summary.elapsed_s >= 0.05  # sleep granularity on Windows is coarse
+    projection = project_cost(summary, 400)
+    assert projection.seconds == pytest.approx(summary.elapsed_s * 100)
+
+
+def test_permanent_failures_are_counted_apart_from_retryable_ones(guide: Guide) -> None:
+    cache = MemoryCache()
+    backend = FakeBackend()
+    backend.invalid_for = {"Recipe 1"}
+    first = run([topic_task(1)], guide, backend, cache, run_id="run-1")
+    second = run([topic_task(1)], guide, backend, cache, run_id="run-2")
+    third = run([topic_task(1)], guide, backend, cache, run_id="run-3")
+    assert [first.permanent, second.permanent, third.permanent] == [0, 0, 1]
+    assert third.failures == {"invalid_reply": 1}
+    fourth = run([topic_task(1)], guide, backend, cache, run_id="run-4")
+    assert fourth.calls == 0  # a permanent failure is never queued again
+    assert fourth.cached == 1

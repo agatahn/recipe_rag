@@ -9,6 +9,7 @@ already judged under the same judge version is never asked again (FR-024, SC-004
 from __future__ import annotations
 
 import logging
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -47,7 +48,7 @@ log = logging.getLogger(__name__)
 
 DECIDER_JUDGE = "decider"
 STEPS: dict[str, str] = {"topic": "judge_topic", "constraint": "judge_constraint"}
-Stopped = Literal["usage_limit", "context_leak"]
+Stopped = Literal["usage_limit", "context_leak", "budget"]
 
 
 class JudgmentCache(Protocol):
@@ -59,7 +60,9 @@ class JudgmentCache(Protocol):
 
     def store(self, judgments: Sequence[Judgment]) -> int: ...
 
-    def store_failures(self, failures: Sequence[JudgmentFailure]) -> int: ...
+    def store_failures(self, failures: Sequence[JudgmentFailure]) -> int:
+        """Record failed attempts; returns how many of them were stored as permanent (FR-025a)."""
+        ...
 
     def discard_run(self, run_id: str) -> int: ...
 
@@ -91,6 +94,9 @@ class RunSummary:
     cost_equivalent_usd: Decimal = Decimal(0)
     stopped: Stopped | None = None
     discarded: int = 0
+    permanent: int = 0  # failures stored as permanent in this run, counted apart from the retryable ones
+    elapsed_s: float = 0.0
+    depth: int | None = None  # ranks taken from each pool, set by the command that limited the pools
 
 
 @dataclass(frozen=True)
@@ -100,6 +106,7 @@ class Projection:
     tokens_out: int
     cost_usd: Decimal
     cost_equivalent_usd: Decimal
+    seconds: float = 0.0
 
 
 @dataclass
@@ -116,6 +123,7 @@ class _Tally:
     attempted: int = 0
     stopped: Stopped | None = None
     discarded: int = 0
+    permanent: int = 0
     fatal: Exception | None = None
 
 
@@ -137,8 +145,13 @@ def judge_pairs(
     run_id: str,
     concurrency: int,
     model: str,
+    budget_usd: Decimal | None = None,
 ) -> RunSummary:
-    """Ask the LLM judge every pending pair; see the module docstring for the stop rules."""
+    """Ask the LLM judge every pending pair; see the module docstring for the stop rules.
+
+    With `budget_usd` the run stops submitting once the cost recorded for this run reaches it (FR-029).
+    """
+    started = time.monotonic()
     version = llm_version(
         model=model, backend=backend.name, prompt_version=PROMPT_VERSION, guide_version=guide.version
     )
@@ -158,6 +171,11 @@ def judge_pairs(
 
     def handle(outcome: _Outcome) -> None:
         _handle(outcome, tally, cache, record, version, run_id, model, backend.name)
+        if budget_usd is not None and tally.stopped is None and tally.cost_usd >= budget_usd:
+            log.warning(
+                "the run's recorded cost %s USD reached the budget of %s USD", tally.cost_usd, budget_usd
+            )
+            tally.stopped = "budget"
 
     in_flight: set[Future[_Outcome]] = set()
     iterator = iter(queue)
@@ -196,6 +214,8 @@ def judge_pairs(
         cost_equivalent_usd=tally.cost_equivalent_usd,
         stopped=tally.stopped,
         discarded=tally.discarded,
+        permanent=tally.permanent,
+        elapsed_s=time.monotonic() - started,
     )
 
 
@@ -256,7 +276,7 @@ def _handle(
     context = PairContext(task.recipe_id, task.question_id, version, run_id)
     parsed = parse_reply(reply, task.kind, context)
     if isinstance(parsed, JudgmentFailure):
-        cache.store_failures([parsed])
+        tally.permanent += cache.store_failures([parsed])
         tally.failures[parsed.reason] += 1
         return
     cache.store([Judgment(task.recipe_id, task.question_id, LLM_JUDGE, version, run_id, parsed, None)])
@@ -271,12 +291,12 @@ def _handle_error(
         tally.stopped = tally.stopped or "usage_limit"
     elif isinstance(error, ContextLeakError):
         log.error("context leak: %s", error)
-        cache.store_failures([_failure(task, version, run_id, "context_leak")])
+        tally.permanent += cache.store_failures([_failure(task, version, run_id, "context_leak")])
         tally.failures["context_leak"] += 1
         tally.stopped = "context_leak"
     elif isinstance(error, JudgeCallError) and error.reason is not None:
         log.warning("judge call failed (%s): %s", error.reason, error)
-        cache.store_failures([_failure(task, version, run_id, error.reason)])
+        tally.permanent += cache.store_failures([_failure(task, version, run_id, error.reason)])
         tally.failures[error.reason] += 1
     else:
         tally.fatal = tally.fatal or error or RuntimeError("judge call failed without an error")
@@ -295,6 +315,8 @@ def judge_with_decider(
     cached = 0
     judged = 0
     failures: Counter[str] = Counter()
+    permanent = 0
+    started = time.monotonic()
     for recipe, questions in items:
         unique = list({q.question_id: q for q in questions}.values())
         pending = set(
@@ -308,7 +330,7 @@ def judge_with_decider(
         result = judge.judge(recipe, todo, run_id=run_id)
         judged += cache.store(result.judgments)
         if result.failures:
-            cache.store_failures(result.failures)
+            permanent += cache.store_failures(result.failures)
             failures.update(f.reason for f in result.failures)
     return RunSummary(
         run_id=run_id,
@@ -318,6 +340,8 @@ def judge_with_decider(
         calls=0,
         failures=dict(failures),
         remaining=0,
+        permanent=permanent,
+        elapsed_s=time.monotonic() - started,
     )
 
 
@@ -332,6 +356,7 @@ def project_cost(measured: RunSummary, pairs: int) -> Projection:
         tokens_out=round(measured.tokens_out * scale),
         cost_usd=measured.cost_usd * scale,
         cost_equivalent_usd=measured.cost_equivalent_usd * scale,
+        seconds=float(Decimal(measured.elapsed_s) * scale),
     )
 
 

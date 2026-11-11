@@ -105,7 +105,11 @@ def _with_permanence(conn: Connection, failure: JudgmentFailure) -> JudgmentFail
 
 
 def store_failures(conn: Connection, failures: Sequence[JudgmentFailure]) -> int:
-    """Record failed attempts; `too_long` and the third invalid reply (on three runs) are permanent."""
+    """Record failed attempts; `too_long` and the third invalid reply (on three runs) are permanent.
+
+    Returns how many of the failures were stored as permanent.
+    """
+    permanent = 0
     for failure in failures:
         stored = _with_permanence(conn, failure)
         conn.execute(
@@ -121,7 +125,8 @@ def store_failures(conn: Connection, failures: Sequence[JudgmentFailure]) -> int
                 stored.raw,
             ),
         )
-    return len(failures)
+        permanent += int(stored.permanent)
+    return permanent
 
 
 def discard_run(conn: Connection, run_id: str) -> int:
