@@ -30,12 +30,13 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 BACKEND_NAME = "bedrock"
-# Anthropic list price for Claude Sonnet 4.6 (research R3). NOT yet checked against the AWS Price List
-# for eu-north-1 (the session was not signed in when this was written); verify in T070 and update both
-# the constants and this comment with the date, as DP-016 did for Titan.
-INPUT_PER_MILLION_USD = Decimal("3")
-OUTPUT_PER_MILLION_USD = Decimal("15")
-PRICE_SOURCE = "Anthropic list price (research R3), unverified against the AWS Price List"
+# AWS Price List (publication 2026-11-09), Claude Sonnet 4.6, eu-north-1, on-demand. The judge profile
+# `eu.anthropic.claude-sonnet-4-6` is a geographic cross-region profile, so the regional prices apply
+# (the `global.` profile would be 3.00 and 15.00 USD). As in DP-016, update these constants and the date
+# when the price list changes.
+INPUT_PER_MILLION_USD = Decimal("3.30")
+OUTPUT_PER_MILLION_USD = Decimal("16.50")
+PRICE_SOURCE = "AWS Price List 2026-11-09, Claude Sonnet 4.6, eu-north-1 on-demand regional"
 CONNECT_TIMEOUT_S = 5
 SDK_RETRIES = {"mode": "adaptive", "max_attempts": 3}
 MAX_OUTPUT_TOKENS = 64
@@ -48,6 +49,8 @@ RETRYABLE_CODES = frozenset(
         "InternalServerException",
     }
 )
+# the account cannot use the model: no access, or the Anthropic use-case form was not submitted
+CONFIGURATION_CODES = frozenset({"AccessDeniedException", "ResourceNotFoundException"})
 JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 MILLION = Decimal(1_000_000)
 
@@ -137,9 +140,9 @@ class BedrockBackend:
             code = exc.response.get("Error", {}).get("Code", "")
             if code in RETRYABLE_CODES:
                 raise _TransientError(f"{code}") from exc
-            if code == "AccessDeniedException":
+            if code in CONFIGURATION_CODES:
                 raise JudgeConfigError(
-                    f"AccessDeniedException calling {self._settings.bedrock_judge_model_id!r} in "
+                    f"{code} calling {self._settings.bedrock_judge_model_id!r} in "
                     f"{self._settings.aws_region}: {exc.response.get('Error', {}).get('Message', '')}"
                 ) from exc
             raise JudgeCallError(f"Bedrock rejected the call ({code}): {exc}") from exc

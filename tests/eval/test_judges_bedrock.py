@@ -154,6 +154,19 @@ def test_access_denied_is_a_configuration_error(client) -> None:
             _backend(client).complete(SYSTEM, USER, SCHEMA)
 
 
+def test_a_missing_use_case_form_is_a_configuration_error(client) -> None:
+    with Stubber(client) as stub:
+        stub.add_client_error(
+            "converse",
+            service_error_code="ResourceNotFoundException",
+            service_message="Model use case details have not been submitted for this account.",
+            http_status_code=404,
+        )
+        with pytest.raises(JudgeConfigError, match="use case"):
+            _backend(client).complete(SYSTEM, USER, SCHEMA)
+        stub.assert_no_pending_responses()
+
+
 def test_model_timeouts_are_retried(client) -> None:
     with Stubber(client) as stub:
         stub.add_client_error("converse", service_error_code="ModelTimeoutException", http_status_code=408)
