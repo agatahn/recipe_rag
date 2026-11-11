@@ -43,11 +43,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _register_builtin_commands() -> None:
-    from recipes_rag.eval import ground_truth_job
+    from recipes_rag.eval import ground_truth_job, reference_job
     from recipes_rag.eval.judges import commands as judge_commands
     from recipes_rag.eval.queries import commands as query_commands
 
-    REGISTRARS.extend([ground_truth_job.register, query_commands.register, judge_commands.register])
+    REGISTRARS.extend(
+        [
+            ground_truth_job.register,
+            query_commands.register,
+            reference_job.register,
+            judge_commands.register,
+        ]
+    )
 
 
 _register_builtin_commands()

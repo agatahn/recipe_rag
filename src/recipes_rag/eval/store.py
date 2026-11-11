@@ -59,6 +59,24 @@ COUNT_POSSIBLE = sql.SQL(
     """
 )
 
+UNKNOWN_IDS = sql.SQL(
+    """
+    SELECT recipe_id FROM eval.ground_truth
+    WHERE (diets || diets_unknown) @> %(diets)s::text[]
+      AND ingredient_terms @> %(required)s::text[]
+      AND NOT EXISTS (
+          SELECT 1 FROM unnest(%(excluded)s::text[]) AS e
+          WHERE e = ANY(all_terms) AND NOT e = ANY(terms_unknown)
+      )
+      AND NOT (
+          diets @> %(diets)s::text[]
+          AND NOT (terms_unknown && %(required)s::text[])
+          AND NOT (all_terms && %(excluded)s::text[])
+      )
+    ORDER BY recipe_id
+    """
+)
+
 UPSERT_QUERY = sql.SQL(
     """
     INSERT INTO eval.queries (query_id, text, kind, split, topic_kind, constraints, candidate_count,
@@ -137,6 +155,13 @@ def count_possible(conn: Connection, constraints: Constraints, dictionary: Dicti
     """Recipes whose `gt_state` is `satisfies` or `unknown` (the emptiness pre-check)."""
     row = conn.execute(COUNT_POSSIBLE, _constraint_params(constraints, dictionary)).fetchone()
     return int(row[0]) if row else 0
+
+
+def unknown_recipe_ids(conn: Connection, constraints: Constraints, dictionary: Dictionary) -> list[int]:
+    """Recipes whose `gt_state` is `unknown`: possible, but not certain, because of an undecidable diet or a
+    contested term. They complete the `empty_check` control set."""
+    rows = conn.execute(UNKNOWN_IDS, _constraint_params(constraints, dictionary)).fetchall()
+    return [row[0] for row in rows]
 
 
 def term_counts(conn: Connection) -> dict[str, int]:
