@@ -54,8 +54,9 @@ MEMBERS_SQL = sql.SQL(
 @dataclass(frozen=True)
 class PoolEntry:
     recipe_id: int
-    rank: int
+    rank: int  # unique position in the pool: best channel rank first, ties by recipe id
     channels: tuple[str, ...]
+    best_rank: int | None = None  # best rank over the channels; None when not found by a search
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class Member:
     distance: float
     tags: RecipeTags
     channels: tuple[str, ...]
+    best_rank: int | None = None
 
 
 class QueryEncoder(Protocol):
@@ -99,6 +101,7 @@ def merge_channels(lists: Mapping[str, Sequence[int]]) -> list[PoolEntry]:
             recipe_id,
             rank,
             tuple(c for c in CHANNEL_ORDER if c in found_in[recipe_id]),
+            best[recipe_id],
         )
         for rank, recipe_id in enumerate(order, start=1)
     ]
@@ -126,7 +129,10 @@ def select_rejected(
     """Members that fail the tags for the constraints, nearest by Titan distance, at most `limit`."""
     failing = [m for m in members if not tags_pass(m.tags, constraints, dictionary)]
     failing.sort(key=lambda m: (m.distance, m.recipe_id))
-    return [PoolEntry(m.recipe_id, rank, m.channels) for rank, m in enumerate(failing[:limit], start=1)]
+    return [
+        PoolEntry(m.recipe_id, rank, m.channels, m.best_rank)
+        for rank, m in enumerate(failing[:limit], start=1)
+    ]
 
 
 def empty_control_set(union: Sequence[PoolEntry], contested_ids: Iterable[int]) -> list[PoolEntry]:
@@ -135,7 +141,8 @@ def empty_control_set(union: Sequence[PoolEntry], contested_ids: Iterable[int]) 
     extra = sorted({r for r in contested_ids if r not in present})
     control = list(union)
     control.extend(
-        PoolEntry(recipe_id, rank, (CONTESTED,)) for rank, recipe_id in enumerate(extra, start=len(union) + 1)
+        PoolEntry(recipe_id, rank, (CONTESTED,), None)
+        for rank, recipe_id in enumerate(extra, start=len(union) + 1)
     )
     return control
 
@@ -191,6 +198,7 @@ def _fetch_members(conn: Connection, entries: Sequence[PoolEntry], titan_vec: np
             distance=float(row[4]),
             tags=RecipeTags(row[0], frozenset(row[1]), frozenset(row[2]), frozenset(Diet(d) for d in row[3])),
             channels=by_id[row[0]].channels,
+            best_rank=by_id[row[0]].best_rank,
         )
         for row in rows
     ]
@@ -200,9 +208,9 @@ def _write(conn: Connection, query_id: str, source: str, entries: Sequence[PoolE
     conn.execute("DELETE FROM eval.reference WHERE query_id = %s AND source = %s", (query_id, source))
     with conn.cursor() as cur:
         cur.executemany(
-            "INSERT INTO eval.reference (query_id, source, rank, recipe_id, channels)"
-            " VALUES (%s, %s, %s, %s, %s)",
-            [(query_id, source, e.rank, e.recipe_id, list(e.channels)) for e in entries],
+            "INSERT INTO eval.reference (query_id, source, rank, recipe_id, channels, best_rank)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            [(query_id, source, e.rank, e.recipe_id, list(e.channels), e.best_rank) for e in entries],
         )
 
 

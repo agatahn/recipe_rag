@@ -94,12 +94,14 @@ CREATE TABLE IF NOT EXISTS eval.queries (
 CREATE TABLE IF NOT EXISTS eval.reference (
     query_id  text NOT NULL REFERENCES eval.queries (query_id),
     source    text NOT NULL CHECK (source IN ('pool_unfiltered', 'reference', 'rejected', 'empty_check')),
-    rank      int NOT NULL,
+    rank      int NOT NULL,                     -- unique position: best channel rank first, ties by recipe id
     recipe_id bigint NOT NULL,
     channels  text[] NOT NULL DEFAULT '{}',
+    best_rank int,                              -- best rank over the channels; NULL = not from a search (--depth keeps it)
     PRIMARY KEY (query_id, source, rank),
     UNIQUE (query_id, source, recipe_id)
 );
+ALTER TABLE eval.reference ADD COLUMN IF NOT EXISTS best_rank int;
 
 CREATE TABLE IF NOT EXISTS eval.judgments (
     recipe_id     bigint NOT NULL,

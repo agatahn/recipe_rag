@@ -26,7 +26,8 @@ TOPIC_SOURCES = frozenset({"pool_unfiltered", "rejected"})
 POOL_SQL = """
     SELECT r.query_id, r.source, r.recipe_id
     FROM eval.reference r JOIN eval.queries q USING (query_id)
-    WHERE q.split = ANY(%(splits)s) AND r.source = ANY(%(sources)s) AND r.rank <= %(depth)s
+    WHERE q.split = ANY(%(splits)s) AND r.source = ANY(%(sources)s)
+      AND (r.best_rank IS NULL OR r.best_rank <= %(depth)s)
     ORDER BY r.query_id, r.source, r.rank
 """
 

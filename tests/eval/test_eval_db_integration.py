@@ -963,9 +963,9 @@ def _judge_setup(
         )
         for number in range(1, n_queries + 1):
             eval_conn.execute(
-                "INSERT INTO eval.reference (query_id, source, rank, recipe_id)"
-                " VALUES (%s, 'pool_unfiltered', %s, %s)",
-                (f"dev-feasible-{number:02d}", recipe_id, recipe_id),
+                "INSERT INTO eval.reference (query_id, source, rank, recipe_id, best_rank)"
+                " VALUES (%s, 'pool_unfiltered', %s, %s, %s)",
+                (f"dev-feasible-{number:02d}", recipe_id, recipe_id, recipe_id),
             )
     eval_conn.commit()
     return str(guide), llm, bedrock, decider
@@ -1047,6 +1047,28 @@ def test_the_decider_answers_every_constraint_question_once(
     assert llm.calls == 0
     assert _judge(guide, "--judge", "decider") == 0
     assert sorted(decider.recipes) == [1, 2]  # nothing was asked again
+
+
+def test_depth_filters_by_best_channel_rank_not_by_unique_position(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from recipes_rag.eval.judges.pairs import read_pool
+
+    _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    eval_conn.execute("UPDATE eval.reference SET rank = rank + 100, best_rank = 1 WHERE recipe_id = 2")
+    eval_conn.execute(
+        "INSERT INTO eval.reference (query_id, source, rank, recipe_id, best_rank)"
+        " VALUES ('dev-feasible-01', 'empty_check', 1, 1, NULL)"
+    )
+    eval_conn.commit()
+    rows = read_pool(eval_conn, splits=["dev"], sources=["pool_unfiltered", "empty_check"], depth=1)
+    assert {(r.source, r.recipe_id) for r in rows} == {
+        ("pool_unfiltered", 1),
+        ("pool_unfiltered", 2),
+        ("empty_check", 1),
+    }
+    assert len(read_pool(eval_conn, splits=["dev"], sources=["pool_unfiltered"], depth=0)) == 0
+    assert not any(r.recipe_id == 2 and r.source == "empty_check" for r in rows)
 
 
 def test_depth_limits_the_pools_and_is_recorded_in_the_summary(

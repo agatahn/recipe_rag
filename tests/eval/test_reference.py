@@ -38,6 +38,13 @@ def test_merge_is_the_deduplicated_union_ranked_by_best_rank_then_recipe_id() ->
     assert len({e.recipe_id for e in merged}) == len(merged)
 
 
+def test_merge_keeps_the_best_channel_rank_apart_from_the_unique_position() -> None:
+    merged = merge_channels({"titan": [5, 3, 9], "bge": [3, 7], "qwen": [], "fts": [9, 5]})
+    assert {e.recipe_id: e.best_rank for e in merged} == {3: 1, 5: 1, 9: 1, 7: 2}
+    # position 4 is the unique rank; the best channel rank of recipe 7 is 2, which --depth uses
+    assert [e.rank for e in merged] == [1, 2, 3, 4]
+
+
 def test_merge_names_every_channel_that_found_the_recipe_in_channel_order() -> None:
     merged = {e.recipe_id: e.channels for e in merge_channels({"fts": [9], "titan": [9, 1], "bge": [1]})}
     assert merged == {9: ("titan", "fts"), 1: ("titan", "bge")}
@@ -113,6 +120,7 @@ def test_empty_control_set_is_the_unfiltered_union_plus_contested_recipes() -> N
     assert [e.rank for e in control] == [1, 2, 3, 4]
     assert control[2].channels == ("contested",)
     assert control[1].channels == ("fts",)  # already in the union: keeps its channels
+    assert control[2].best_rank is None  # not found by a search, so --depth never drops it
 
 
 def test_empty_control_set_without_contested_recipes_is_the_union() -> None:
