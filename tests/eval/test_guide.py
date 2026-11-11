@@ -175,3 +175,23 @@ def test_topic_question_is_added_for_a_query(tmp_path: Path) -> None:
     )
     questions = {q.question_id: q.text for q in build_questions(_guide(tmp_path), query)}
     assert questions["topic:dev-feasible-01"] == "Grade how well the recipe fits the request."
+
+
+def test_the_real_guide_describes_every_entry_of_the_judged_queries(dictionary) -> None:
+    from recipes_rag.dictionary import resolve_name
+    from recipes_rag.eval.paths import GUIDE_PATH, QUERIES_PATH
+    from recipes_rag.eval.queries.files import read_queries_file
+
+    if not (GUIDE_PATH.is_file() and QUERIES_PATH.is_file()):
+        pytest.skip("the guide or the query file is not there yet")
+    guide = load_guide(GUIDE_PATH)
+    _, queries = read_queries_file(QUERIES_PATH)
+    needed = {
+        entry
+        for query in queries
+        if query.kind != "contradiction"  # contradictions are refused before search and never judged
+        for name in [*query.constraints.require_ingredients, *query.constraints.exclude_ingredients]
+        if (entry := resolve_name(name, dictionary)) is not None
+    }
+    assert needed
+    assert not needed - set(guide.groups), sorted(needed - set(guide.groups))
