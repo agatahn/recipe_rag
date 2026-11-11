@@ -226,6 +226,7 @@ def run_judge_labels(args: argparse.Namespace, settings: Settings) -> bool:
     guide = load_guide(Path(args.guide))
     sheet = _sheet_path(args)
     items = load_sheet_items(sheet)
+    clean = True
     meta = read_meta(sheet.with_suffix(".meta.json"))
     with connect(settings) as conn:
         apply_schema(conn)
@@ -266,7 +267,8 @@ def run_judge_labels(args: argparse.Namespace, settings: Settings) -> bool:
                     options, settings, conn, tasks, recipes, guide, cache, run_id
                 )
                 judge_commands._log_summary(summary)
-    return True
+                clean = summary.stopped not in {"context_leak", "budget"}
+    return clean
 
 
 def _topic_versions(settings: Settings, guide_version: int) -> list[str]:
