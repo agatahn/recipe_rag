@@ -151,6 +151,28 @@ def read_confidences(
     return {(row[0], row[1]): float(row[2]) for row in rows}
 
 
+def read_answers(
+    conn: Connection, judge: str, judge_version: str, pairs: Iterable[tuple[int, str]]
+) -> dict[tuple[int, str], str]:
+    """The stored raw answer of each judged pair (for example a topic grade `0`-`3`)."""
+    unique = list(dict.fromkeys(pairs))
+    if not unique:
+        return {}
+    rows = conn.execute(
+        "SELECT j.recipe_id, j.question_id, j.answer"
+        " FROM unnest(%(recipes)s::bigint[], %(questions)s::text[]) AS p(recipe_id, question_id)"
+        " JOIN eval.judgments j ON j.recipe_id = p.recipe_id AND j.question_id = p.question_id"
+        " WHERE j.judge = %(judge)s AND j.judge_version = %(version)s",
+        {
+            "recipes": [recipe_id for recipe_id, _ in unique],
+            "questions": [question_id for _, question_id in unique],
+            "judge": judge,
+            "version": judge_version,
+        },
+    ).fetchall()
+    return {(row[0], row[1]): str(row[2]) for row in rows}
+
+
 def discard_run(conn: Connection, run_id: str) -> int:
     """Delete every judgment written under `run_id` (after a context leak, FR-022a); returns the count."""
     cursor = conn.execute("DELETE FROM eval.judgments WHERE run_id = %s", (run_id,))

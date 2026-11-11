@@ -250,9 +250,10 @@ def test_the_exported_sheet_hides_tags_ground_truth_judgments_and_strata(
 def test_the_sidecar_holds_strata_probabilities_and_targets(tmp_path: Path) -> None:
     _, _, drawn = _sheet_inputs()
     meta = tmp_path / "labels_stage1.meta.json"
-    write_meta(meta, seed=3, settings=Settings(), result=drawn)
+    write_meta(meta, seed=3, settings=Settings(), guide_version=2, result=drawn)
     data = json.loads(meta.read_text(encoding="utf-8"))
     assert data["seed"] == 3
+    assert data["guide_version"] == 2
     assert data["targets"] == {"satisfies": 0.95, "violates": 0.90, "topic_agreement_lower": 0.70}
     assert set(data["items"]) == {"r-11", "r-12"}
     first = data["items"]["r-11"]

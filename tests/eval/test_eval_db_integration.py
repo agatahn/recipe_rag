@@ -1447,3 +1447,238 @@ def test_validate_sample_refuses_until_the_targets_are_committed_in_the_threshol
     (tmp_path / "thresholds.toml").write_text("# no targets yet" + chr(10), encoding="utf-8")
     assert _validate(tmp_path, guide, "sample", "--seed", "3", "--notes", notes) == 2
     assert not (tmp_path / "data" / "eval" / "sheets" / "labels_stage1.toml").exists()
+
+
+# --- label import and thresholds (T083, T088) ----------------------------------------------
+
+
+class _RuleDecider:
+    """P(yes) = 0.9 when the recipe really satisfies the diet and 0.1 when not; wrong on `bad_diet`."""
+
+    def __init__(self, bad_diet: str | None = None) -> None:
+        from recipes_rag.eval.judges.base import decider_version
+        from recipes_rag.eval.judges.decider import (
+            BASE_REVISION,
+            DECIDER_REPO,
+            DECIDER_REVISION,
+            QUESTION_TEMPLATE_VERSION,
+        )
+
+        self.bad_diet = bad_diet
+        self.version = decider_version(
+            repo=DECIDER_REPO,
+            revision=DECIDER_REVISION,
+            base_revision=BASE_REVISION,
+            question_template_version=QUESTION_TEMPLATE_VERSION,
+            guide_version=2,
+        )
+
+    def judge(self, recipe, questions, *, run_id):
+        from recipes_rag.eval.judges.base import JudgeResult, Judgment
+
+        judgments = []
+        for q in questions:
+            diet = q.question_id.split(":", 1)[1]
+            holds = recipe.recipe_id % LACKING[diet] != 0 if diet in LACKING else True
+            p = 0.9 if holds != (diet == self.bad_diet) else 0.1
+            judgments.append(
+                Judgment(recipe.recipe_id, q.question_id, "decider", self.version, run_id, "yes", p)
+            )
+        return JudgeResult(judgments, [])
+
+
+def _fill_sheet(sheet) -> int:
+    """Answer every question as the truth is (the fixture's diets), grade every topic 3; returns the count."""
+    import re
+    import tomllib
+
+    text = sheet.read_text(encoding="utf-8")
+    items = tomllib.loads(text)["item"]
+    lines = text.splitlines()
+    index = 0
+    answered = 0
+    for number, line in enumerate(lines):
+        if not line.startswith("answers = "):
+            continue
+        item = items[index]
+        index += 1
+        recipe_id = int(item["title"].split()[1])
+        parts = []
+        for question_id in item["answers"]:
+            if question_id.startswith("topic:"):
+                value = "3"
+            else:
+                diet = question_id.split(":", 1)[1]
+                value = "yes" if recipe_id % LACKING[diet] != 0 else "no"
+            parts.append(f'"{question_id}" = "{value}"')
+            answered += 1
+        lines[number] = "answers = { " + ", ".join(parts) + " }"
+    assert index == len(items)
+    sheet.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert re.search(r'= ""', sheet.read_text(encoding="utf-8")) is None
+    return answered
+
+
+def _label_flow(eval_conn, tmp_path, monkeypatch, pg_url, *, bad_diet: str | None = None):
+    from recipes_rag.eval.judges import commands
+
+    guide, notes = _sample_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    llm = _FakeLlm()
+    decider = _RuleDecider(bad_diet)
+    monkeypatch.setattr(
+        commands,
+        "FACTORIES",
+        commands.Factories(
+            decider=lambda settings, version: decider,
+            claude=lambda settings: llm,
+            bedrock=lambda settings: pytest.fail("no Bedrock here"),
+        ),
+    )
+    assert _validate(tmp_path, guide, "sample", "--n", "30", "--seed", "3", "--notes", notes) == 0
+    sheet = tmp_path / "data" / "eval" / "sheets" / "labels_stage1.toml"
+    return guide, sheet, llm
+
+
+def _label_count(conn: psycopg.Connection) -> int:
+    row = conn.execute("SELECT count(*) FROM eval.labels").fetchone()
+    return int(row[0]) if row else 0
+
+
+def test_label_import_stores_each_answer_with_its_stratum_and_probability_and_is_idempotent(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    answered = _fill_sheet(sheet)
+    assert _validate(tmp_path, guide, "import", "--labeller", "ada") == 0
+    assert _label_count(eval_conn) == answered
+    row = eval_conn.execute(
+        "SELECT labeller, guide_version, stage, query_id, stratum, selection_probability, sheet"
+        " FROM eval.labels LIMIT 1"
+    ).fetchone()
+    assert row is not None
+    assert row[0] == "ada"
+    assert (row[1], row[2], row[3]) == (2, "stage1", "dev-feasible-01")
+    assert row[4]
+    assert 0 < row[5] <= 1
+    assert row[6] == "labels_stage1.toml"
+    assert _validate(tmp_path, guide, "import", "--labeller", "ada") == 0
+    assert _label_count(eval_conn) == answered  # a second import changes nothing
+
+
+def test_a_half_labelled_sheet_imports_only_the_answered_questions(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, _sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert _validate(tmp_path, guide, "import") == 0
+    assert _label_count(eval_conn) == 0  # nothing answered yet
+
+
+def test_a_bad_answer_is_rejected_naming_the_item_and_the_field(
+    eval_conn: psycopg.Connection,
+    pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    guide, sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    text = sheet.read_text(encoding="utf-8")
+    sheet.write_text(text.replace('"diet:vegan" = ""', '"diet:vegan" = "maybe"', 1), encoding="utf-8")
+    with caplog.at_level(logging.ERROR):
+        assert _validate(tmp_path, guide, "import") == 2
+    message = " ".join(r.getMessage() for r in caplog.records)
+    assert "answers" in message
+    assert "diet:vegan" in message
+    assert "maybe" in message
+    assert _label_count(eval_conn) == 0
+
+
+def test_a_topic_grade_outside_zero_to_three_and_a_diet_grade_are_rejected(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    original = sheet.read_text(encoding="utf-8")
+    sheet.write_text(
+        original.replace('"topic:dev-feasible-01" = ""', '"topic:dev-feasible-01" = "yes"', 1),
+        encoding="utf-8",
+    )
+    assert _validate(tmp_path, guide, "import") == 2
+    sheet.write_text(original.replace('"diet:vegan" = ""', '"diet:vegan" = "3"', 1), encoding="utf-8")
+    assert _validate(tmp_path, guide, "import") == 2
+
+
+def test_edited_read_only_text_is_rejected(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    sheet.write_text(sheet.read_text(encoding="utf-8").replace("Recipe ", "Edited ", 1), encoding="utf-8")
+    assert _validate(tmp_path, guide, "import") == 2
+
+
+def test_a_sheet_built_for_another_guide_version_is_rejected(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import json
+
+    guide, sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    _fill_sheet(sheet)
+    meta_path = sheet.with_suffix(".meta.json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["guide_version"] = 99
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    assert _validate(tmp_path, guide, "import") == 2
+    assert _label_count(eval_conn) == 0
+
+
+def test_thresholds_for_a_judge_that_agrees_with_the_author(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import tomllib
+
+    guide, sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    _fill_sheet(sheet)
+    assert _validate(tmp_path, guide, "import") == 0
+    assert _validate(tmp_path, guide, "judge-labels") == 0
+    assert _validate(tmp_path, guide, "thresholds") == 0
+    loaded = tomllib.loads((tmp_path / "thresholds.toml").read_text(encoding="utf-8"))
+    assert loaded["t_hi"] == pytest.approx(0.9)
+    assert loaded["t_lo"] == pytest.approx(0.1)
+    assert loaded["targets"] == {"satisfies": 0.95, "violates": 0.9, "topic_agreement_lower": 0.7}
+    assert {d["judge"] for d in loaded["diet_judge"].values()} == {"decider"}
+    assert loaded["topic_judge"]["pass"] is True
+    assert loaded["labels_fingerprint"].startswith("sha256:")
+    report = (tmp_path / "data" / "eval" / "reports" / "stage1.md").read_text(encoding="utf-8")
+    assert "Stage-1 validation" in report
+    assert "pass" in report.lower()
+
+
+def test_a_diet_the_decider_gets_wrong_moves_to_the_llm(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import tomllib
+
+    guide, sheet, _ = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url, bad_diet="gluten_free")
+    _fill_sheet(sheet)
+    assert _validate(tmp_path, guide, "import") == 0
+    assert _validate(tmp_path, guide, "judge-labels") == 0
+    assert _validate(tmp_path, guide, "thresholds") == 0
+    judges = tomllib.loads((tmp_path / "thresholds.toml").read_text(encoding="utf-8"))["diet_judge"]
+    assert judges["gluten_free"]["judge"] == "llm"
+    assert judges["vegan"]["judge"] == "decider"
+
+
+def test_thresholds_exit_one_when_the_topic_judge_fails_and_two_without_labels(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, sheet, _llm = _label_flow(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert _validate(tmp_path, guide, "thresholds") == 2  # nothing imported yet
+    answered = _fill_sheet(sheet)
+    text = sheet.read_text(encoding="utf-8").replace(
+        '"topic:dev-feasible-01" = "3"', '"topic:dev-feasible-01" = "0"'
+    )
+    sheet.write_text(text, encoding="utf-8")
+    assert answered > 0
+    assert _validate(tmp_path, guide, "import") == 0
+    assert _validate(tmp_path, guide, "judge-labels") == 0
+    assert _validate(tmp_path, guide, "thresholds") == 1  # the hand grades 0 against the judge's 3

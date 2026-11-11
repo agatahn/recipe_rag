@@ -195,10 +195,11 @@ def build_label_items(
     return items
 
 
-def write_meta(path, *, seed: int, settings: Settings, result: SampleResult) -> None:
+def write_meta(path, *, seed: int, settings: Settings, guide_version: int, result: SampleResult) -> None:
     """The sidecar: strata, selection probabilities and the targets, kept apart from the sheet (FR-033)."""
     body = {
         "seed": seed,
+        "guide_version": guide_version,
         "targets": targets_table(settings),
         "items": {
             f"r-{d.recipe_id}": {
