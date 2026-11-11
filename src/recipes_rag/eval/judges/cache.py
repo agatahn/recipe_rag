@@ -129,6 +129,28 @@ def store_failures(conn: Connection, failures: Sequence[JudgmentFailure]) -> int
     return permanent
 
 
+def read_confidences(
+    conn: Connection, judge: str, judge_version: str, pairs: Iterable[tuple[int, str]]
+) -> dict[tuple[int, str], float]:
+    """The stored confidence (P(yes)) of each judged pair; pairs without a judgment are absent."""
+    unique = list(dict.fromkeys(pairs))
+    if not unique:
+        return {}
+    rows = conn.execute(
+        "SELECT j.recipe_id, j.question_id, j.confidence"
+        " FROM unnest(%(recipes)s::bigint[], %(questions)s::text[]) AS p(recipe_id, question_id)"
+        " JOIN eval.judgments j ON j.recipe_id = p.recipe_id AND j.question_id = p.question_id"
+        " WHERE j.judge = %(judge)s AND j.judge_version = %(version)s AND j.confidence IS NOT NULL",
+        {
+            "recipes": [recipe_id for recipe_id, _ in unique],
+            "questions": [question_id for _, question_id in unique],
+            "judge": judge,
+            "version": judge_version,
+        },
+    ).fetchall()
+    return {(row[0], row[1]): float(row[2]) for row in rows}
+
+
 def discard_run(conn: Connection, run_id: str) -> int:
     """Delete every judgment written under `run_id` (after a context leak, FR-022a); returns the count."""
     cursor = conn.execute("DELETE FROM eval.judgments WHERE run_id = %s", (run_id,))

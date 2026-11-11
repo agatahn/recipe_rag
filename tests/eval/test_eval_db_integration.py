@@ -1169,3 +1169,163 @@ def test_reference_build_writes_the_lists_and_refuses_without_vectors(
     pool_db.execute("UPDATE recipes SET emb_bge = NULL WHERE id = 5")
     pool_db.commit()
     assert cli.main(["reference", "build"]) == 2
+
+
+# --- validate rephrasing (T085) ------------------------------------------------------------
+
+# Four archetypes of satisfied diets that together give contrast recipes for all five pairs.
+ARCHETYPES = (
+    ("gluten_free", "nut_free", "dairy_free"),
+    ("vegan", "vegetarian"),
+    ("nut_free",),
+    ("dairy_free",),
+)
+
+
+class _TitleDecider:
+    """Answers P(yes) = 0.9 for a diet named in the recipe title and 0.1 otherwise (inverted on request)."""
+
+    def __init__(self, invert: bool = False) -> None:
+        self.invert = invert
+        self.version = "decider|test@0000000|base@0000000|q1|guide2"
+
+    def judge(self, recipe, questions, *, run_id):
+        from recipes_rag.eval.judges.base import JudgeResult, Judgment
+
+        named = set(recipe.title.split()[1:])
+        judgments = []
+        for q in questions:
+            holds = q.question_id.split(":", 1)[1] in named
+            p = 0.9 if holds != self.invert else 0.1
+            judgments.append(
+                Judgment(recipe.recipe_id, q.question_id, "decider", self.version, run_id, "yes", p)
+            )
+        return JudgeResult(judgments, [])
+
+
+def _rephrasing_setup(
+    eval_conn: psycopg.Connection,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    pg_url: str,
+    *,
+    invert: bool = False,
+):
+    from test_guide import _guide_text
+
+    from recipes_rag.eval.judges import commands
+
+    guide = tmp_path / "guide.toml"
+    guide.write_text(_guide_text(), encoding="utf-8")
+    monkeypatch.setenv("RECIPES_RAG_DATABASE_URL", pg_url)
+    decider = _TitleDecider(invert)
+    monkeypatch.setattr(
+        commands,
+        "FACTORIES",
+        commands.Factories(
+            decider=lambda settings, version: decider,
+            claude=lambda settings: pytest.fail("no LLM here"),
+            bedrock=lambda settings: pytest.fail("no LLM here"),
+        ),
+    )
+    recipe_id = 0
+    for diets in ARCHETYPES:
+        for _ in range(15):
+            recipe_id += 1
+            eval_conn.execute(
+                "INSERT INTO recipes (id, title, ingredients, directions, text, ingredient_terms,"
+                " all_terms, diets) VALUES (%s, %s, ARRAY['x'], ARRAY['y'], 'x', '{}', '{}', %s)",
+                (recipe_id, "R " + " ".join(diets), list(diets)),
+            )
+            eval_conn.execute(
+                "INSERT INTO eval.ground_truth (recipe_id, ner, ingredient_terms, all_terms, diets,"
+                " diets_unknown, terms_unknown) VALUES (%s, '{}', '{}', '{}', %s, '{}', '{}')",
+                (recipe_id, list(diets)),
+            )
+    eval_conn.commit()
+    return str(guide), decider
+
+
+def _validate(tmp_path, guide: str, *args: str) -> int:
+    from recipes_rag.eval import cli
+
+    thresholds = tmp_path / "thresholds.toml"
+    return cli.main(
+        [
+            "--data-dir",
+            str(tmp_path / "data"),
+            "validate",
+            "--guide",
+            guide,
+            "--thresholds",
+            str(thresholds),
+            *args,
+        ]
+    )
+
+
+def test_rephrasing_passes_for_a_judge_that_tells_the_diets_apart(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import tomllib
+
+    guide, _ = _rephrasing_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert _validate(tmp_path, guide, "rephrasing", "--seed", "1") == 0
+    report = (tmp_path / "data" / "eval" / "reports" / "rephrasing.md").read_text(encoding="utf-8")
+    assert "passes the rephrasing test" in report
+    table = tomllib.loads((tmp_path / "thresholds.toml").read_text(encoding="utf-8"))["rephrasing"]
+    assert table["passed"] is True
+    assert table["bound"] == 0.8
+    assert table["seed"] == 1
+    assert set(table["pairs"]) == {
+        "gluten_free+vegan",
+        "gluten_free+vegetarian",
+        "vegan+nut_free",
+        "dairy_free+vegetarian",
+        "nut_free+dairy_free",
+    }
+    expected_n = {
+        "gluten_free+vegan": 30,
+        "gluten_free+vegetarian": 30,
+        "vegan+nut_free": 45,  # the nut_free-only and gluten_free/nut_free/dairy_free recipes both contrast
+        "dairy_free+vegetarian": 45,
+        "nut_free+dairy_free": 30,
+    }
+    assert {name: p["n"] for name, p in table["pairs"].items()} == expected_n
+    assert all(p["share"] == 1.0 and p["passed"] for p in table["pairs"].values())
+
+
+def test_rephrasing_fails_for_a_judge_that_gets_the_diets_backwards(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import tomllib
+
+    guide, _ = _rephrasing_setup(eval_conn, tmp_path, monkeypatch, pg_url, invert=True)
+    assert _validate(tmp_path, guide, "rephrasing") == 1
+    table = tomllib.loads((tmp_path / "thresholds.toml").read_text(encoding="utf-8"))["rephrasing"]
+    assert table["passed"] is False
+    assert (tmp_path / "data" / "eval" / "reports" / "rephrasing.md").is_file()
+
+
+def test_rephrasing_reuses_cached_judgments_and_keeps_other_threshold_keys(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, decider = _rephrasing_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    (tmp_path / "thresholds.toml").write_text("t_hi = 0.9\n[targets]\nsatisfies = 0.95\n", encoding="utf-8")
+    assert _validate(tmp_path, guide, "rephrasing") == 0
+    calls: list[int] = []
+    original = decider.judge
+
+    def counting(recipe, questions, *, run_id):
+        calls.append(recipe.recipe_id)
+        return original(recipe, questions, run_id=run_id)
+
+    monkeypatch.setattr(decider, "judge", counting)
+    assert _validate(tmp_path, guide, "rephrasing") == 0
+    assert calls == []  # the second run asked nothing
+    import tomllib
+
+    loaded = tomllib.loads((tmp_path / "thresholds.toml").read_text(encoding="utf-8"))
+    assert loaded["t_hi"] == 0.9
+    assert loaded["targets"] == {"satisfies": 0.95}
+    assert "rephrasing" in loaded

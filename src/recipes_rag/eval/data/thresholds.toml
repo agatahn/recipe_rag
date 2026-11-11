@@ -1,0 +1,41 @@
+[rephrasing]
+bound = 0.8
+passed = true
+seed = 1
+judge_version = "decider|StrandsAgents/strands-decider-2B-hobson-v21@2b52a62|base@b1485b2|q1|guide1"
+
+[rephrasing.pairs]
+[rephrasing.pairs."gluten_free+vegan"]
+n = 50
+wins = 49
+share = 0.98
+passed = true
+missing = 0
+
+[rephrasing.pairs."gluten_free+vegetarian"]
+n = 50
+wins = 49
+share = 0.98
+passed = true
+missing = 0
+
+[rephrasing.pairs."vegan+nut_free"]
+n = 50
+wins = 50
+share = 1.0
+passed = true
+missing = 0
+
+[rephrasing.pairs."dairy_free+vegetarian"]
+n = 50
+wins = 49
+share = 0.98
+passed = true
+missing = 0
+
+[rephrasing.pairs."nut_free+dairy_free"]
+n = 50
+wins = 49
+share = 0.98
+passed = true
+missing = 0

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from itertools import batched
 
 from psycopg import Connection, sql
@@ -130,6 +131,22 @@ def read_system_tags(conn: Connection) -> dict[int, RecipeTags]:
     return {
         row[0]: RecipeTags(row[0], frozenset(row[1]), frozenset(row[2]), frozenset(Diet(d) for d in row[3]))
         for row in rows
+    }
+
+
+@dataclass(frozen=True)
+class GroundTruthDiets:
+    """The diets the ground truth decides: `diets` hold, `unknown` are undecidable."""
+
+    diets: frozenset[Diet]
+    unknown: frozenset[Diet]
+
+
+def read_ground_truth_diets(conn: Connection) -> dict[int, GroundTruthDiets]:
+    rows = conn.execute("SELECT recipe_id, diets, diets_unknown FROM eval.ground_truth").fetchall()
+    return {
+        r[0]: GroundTruthDiets(frozenset(Diet(d) for d in r[1]), frozenset(Diet(d) for d in r[2]))
+        for r in rows
     }
 
 

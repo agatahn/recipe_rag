@@ -46,6 +46,7 @@ def _register_builtin_commands() -> None:
     from recipes_rag.eval import ground_truth_job, reference_job
     from recipes_rag.eval.judges import commands as judge_commands
     from recipes_rag.eval.queries import commands as query_commands
+    from recipes_rag.eval.validation import commands as validation_commands
 
     REGISTRARS.extend(
         [
@@ -53,6 +54,7 @@ def _register_builtin_commands() -> None:
             query_commands.register,
             reference_job.register,
             judge_commands.register,
+            validation_commands.register,
         ]
     )
 
