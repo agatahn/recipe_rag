@@ -1329,3 +1329,121 @@ def test_rephrasing_reuses_cached_judgments_and_keeps_other_threshold_keys(
     assert loaded["t_hi"] == 0.9
     assert loaded["targets"] == {"satisfies": 0.95}
     assert "rephrasing" in loaded
+
+
+# --- validate sample (T086) ----------------------------------------------------------------
+
+ALL_DIETS = ("vegan", "vegetarian", "gluten_free", "dairy_free", "nut_free")
+# a recipe lacks (violates) a diet when its id is a multiple of the number
+LACKING = {"vegan": 3, "gluten_free": 5, "nut_free": 7, "dairy_free": 11, "vegetarian": 13}
+
+
+def _sample_setup(eval_conn: psycopg.Connection, tmp_path, monkeypatch: pytest.MonkeyPatch, pg_url: str):
+    import pandas as pd
+    from test_guide import _guide_text
+
+    from recipes_rag.config import Settings
+    from recipes_rag.eval.queries.model import QueryConstraints
+    from recipes_rag.eval.toml_io import update_table
+    from recipes_rag.eval.validation.sampling import targets_table
+
+    guide = tmp_path / "guide.toml"
+    guide.write_text(_guide_text(), encoding="utf-8")
+    update_table(tmp_path / "thresholds.toml", "targets", targets_table(Settings()))
+    monkeypatch.setenv("RECIPES_RAG_DATABASE_URL", pg_url)
+    constraints = QueryConstraints(
+        topic="cake",
+        search_text="lemon cake",
+        keywords=["cake"],
+        diets=["vegan"],  # type: ignore[list-item]
+        exclude_ingredients=[],
+        require_ingredients=[],
+    )
+    for query_id, split in (("dev-feasible-01", "dev"), ("test-feasible-01", "test")):
+        eval_conn.execute(
+            "INSERT INTO eval.queries (query_id, text, kind, split, topic_kind, constraints,"
+            " candidate_count, template_id, status)"
+            " VALUES (%s, 'q', 'feasible', %s, 'concrete', %s, 60, 't', 'active')",
+            (query_id, split, Jsonb(constraints.model_dump(mode="json"))),
+        )
+    for i in range(1, 151):
+        diets = [d for d in ALL_DIETS if i % LACKING[d] != 0]
+        terms = ["rice"] + (["soy sauce"] if i in (20, 21) else []) + (["almond milk"] if i == 30 else [])
+        lines = ["1 cup butter or margarine"] if i in (40, 41) else ["1 cup rice"]
+        eval_conn.execute(
+            "INSERT INTO recipes (id, title, ingredients, directions, text, ingredient_terms,"
+            " all_terms, diets) VALUES (%s, %s, %s, ARRAY['Cook.'], 'x', %s, %s, %s)",
+            (i, f"Recipe {i}", lines, terms, terms, diets),
+        )
+        eval_conn.execute(
+            "INSERT INTO eval.ground_truth (recipe_id, ner, ingredient_terms, all_terms, diets,"
+            " diets_unknown, terms_unknown) VALUES (%s, '{}', %s, %s, %s, '{}', '{}')",
+            (i, terms, terms, diets),
+        )
+    pools = [("dev-feasible-01", range(1, 101)), ("test-feasible-01", range(101, 121))]
+    for query_id, recipe_ids in pools:
+        for rank, recipe_id in enumerate(recipe_ids, start=1):
+            eval_conn.execute(
+                "INSERT INTO eval.reference (query_id, source, rank, recipe_id, best_rank)"
+                " VALUES (%s, 'pool_unfiltered', %s, %s, 1)",
+                (query_id, rank, recipe_id),
+            )
+    eval_conn.commit()
+    notes = tmp_path / "direction_notes.parquet"
+    pd.DataFrame(
+        {"recipe_id": [50, 51], "diet": ["gluten_free"] * 2, "line": ["add soy sauce"] * 2}
+    ).to_parquet(notes, index=False)
+    return str(guide), str(notes)
+
+
+def test_validate_sample_draws_from_the_dev_pools_and_writes_sheet_and_sidecar(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import json
+    import tomllib
+
+    guide, notes = _sample_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    assert _validate(tmp_path, guide, "sample", "--n", "30", "--seed", "3", "--notes", notes) == 0
+    sheet = tmp_path / "data" / "eval" / "sheets" / "labels_stage1.toml"
+    meta = json.loads(sheet.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    ids = {int(name.split("-")[1]) for name in meta["items"]}
+    assert not ids & set(range(101, 121))  # nothing from the test pools
+    assert ids >= {20, 30, 40, 50} or len(ids & {20, 21}) >= 1  # the hard cases are in
+    strata = set(meta["strata"])
+    assert {"hard:almond milk", "hard:soy sauce", "hard:butter or margarine", "directions"} <= strata
+    assert meta["targets"] == {"satisfies": 0.95, "violates": 0.90, "topic_agreement_lower": 0.70}
+    assert all(0 < v["selection_probability"] <= 1 for v in meta["items"].values())
+    # the dev pools hold 7 vegetarian violators, so one comes from outside every pool
+    assert meta["shortfalls"] == {"vegetarian": 1}
+    fallback = [v for v in meta["items"].values() if v["stratum"] == "fallback:vegetarian"]
+    assert len(fallback) == 1
+    assert fallback[0]["recipe_id"] in {130, 143}
+    text = sheet.read_text(encoding="utf-8")
+    assert "stratum" not in text.lower()
+    assert tomllib.loads(text)["kind"] == "labels"
+    assert text.count("[[item]]") == len(meta["items"])
+
+
+def test_validate_sample_is_deterministic_and_refuses_overridden_targets(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, notes = _sample_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    sheet = tmp_path / "data" / "eval" / "sheets" / "labels_stage1.toml"
+    assert _validate(tmp_path, guide, "sample", "--seed", "3", "--notes", notes) == 0
+    first = sheet.read_bytes()
+    assert _validate(tmp_path, guide, "sample", "--seed", "3", "--notes", notes) == 0
+    assert (
+        sheet.read_bytes().replace(b"\r\n", b"\n").split(b"created_at")[0]
+        == first.replace(b"\r\n", b"\n").split(b"created_at")[0]
+    )
+    monkeypatch.setenv("RECIPES_RAG_THRESHOLD_TARGET_SATISFIES", "0.9")
+    assert _validate(tmp_path, guide, "sample", "--seed", "3", "--notes", notes) == 2
+
+
+def test_validate_sample_refuses_until_the_targets_are_committed_in_the_thresholds_file(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, notes = _sample_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    (tmp_path / "thresholds.toml").write_text("# no targets yet" + chr(10), encoding="utf-8")
+    assert _validate(tmp_path, guide, "sample", "--seed", "3", "--notes", notes) == 2
+    assert not (tmp_path / "data" / "eval" / "sheets" / "labels_stage1.toml").exists()

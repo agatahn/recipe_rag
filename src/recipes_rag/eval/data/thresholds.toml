@@ -39,3 +39,8 @@ wins = 49
 share = 0.98
 passed = true
 missing = 0
+
+[targets]
+satisfies = 0.95
+violates = 0.9
+topic_agreement_lower = 0.7

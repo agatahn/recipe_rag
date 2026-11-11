@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import tomllib
 import uuid
 from pathlib import Path
 
 from recipes_rag.config import Settings
 from recipes_rag.db import apply_schema, connect
+from recipes_rag.dictionary import load_dictionary
 from recipes_rag.errors import EvalInputError
 from recipes_rag.eval import paths
 from recipes_rag.eval.guide import build_questions, load_guide
@@ -20,8 +22,15 @@ from recipes_rag.eval.judges import commands as judge_commands
 from recipes_rag.eval.judges.base import Question, RecipeText
 from recipes_rag.eval.judges.cache import PostgresJudgmentCache, read_confidences
 from recipes_rag.eval.judges.runner import judge_with_decider
-from recipes_rag.eval.store import fetch_recipe_texts, read_ground_truth_diets, read_system_tags
+from recipes_rag.eval.sheets import export_sheet
+from recipes_rag.eval.store import (
+    fetch_recipe_texts,
+    read_ground_truth_diets,
+    read_queries,
+    read_system_tags,
+)
 from recipes_rag.eval.toml_io import update_table
+from recipes_rag.eval.validation.candidates import build_candidates
 from recipes_rag.eval.validation.rephrasing import (
     Contrast,
     Pair,
@@ -29,6 +38,14 @@ from recipes_rag.eval.validation.rephrasing import (
     render_report,
     select_contrast,
     thresholds_table,
+)
+from recipes_rag.eval.validation.sampling import (
+    DEFAULT_N,
+    build_label_items,
+    check_targets,
+    draw_sample,
+    targets_table,
+    write_meta,
 )
 
 log = logging.getLogger(__name__)
@@ -100,6 +117,57 @@ def run_rephrasing(args: argparse.Namespace, settings: Settings) -> bool:
     return True
 
 
+def _check_committed_targets(path: Path, settings: Settings) -> None:
+    """FR-034: the targets must already be in the committed thresholds file before a label sheet exists."""
+    expected = targets_table(settings)
+    committed = {}
+    if path.is_file():
+        committed = tomllib.loads(path.read_text(encoding="utf-8")).get("targets", {})
+    if committed != expected:
+        raise EvalInputError(
+            f"{path.name} must hold [targets] {expected} and be committed before the first label sheet "
+            f"is exported (found {committed or 'none'})"
+        )
+
+
+def run_sample(args: argparse.Namespace, settings: Settings) -> bool:
+    check_targets(settings)
+    _check_committed_targets(Path(args.thresholds), settings)
+    guide = load_guide(Path(args.guide))
+    dictionary = load_dictionary()
+    data_dir = Path(args.data_dir)
+    notes = Path(args.notes) if args.notes else data_dir / "stats" / "direction_notes.parquet"
+    with connect(settings) as conn:
+        apply_schema(conn)
+        queries = read_queries(conn)
+        dev, fallback = build_candidates(
+            conn, queries, read_system_tags(conn), read_ground_truth_diets(conn), notes
+        )
+        if not dev:
+            raise EvalInputError("the dev pools are empty: run `reference build` first")
+        result = draw_sample(dev, fallback, n=args.n, seed=args.seed)
+        recipes = fetch_recipe_texts(conn, [d.recipe_id for d in result.drawn])
+    items = build_label_items(result.drawn, recipes, {q.query_id: q for q in queries}, guide, dictionary)
+    sheet = data_dir / "eval" / "sheets" / "labels_stage1.toml"
+    export_sheet(sheet, "labels", args.seed, items)
+    write_meta(sheet.with_suffix(".meta.json"), seed=args.seed, settings=settings, result=result)
+    log.info(
+        "labelling sheet %s: %s recipes, %s answers to give",
+        sheet,
+        len(items),
+        sum(len(i.editable["answers"]) for i in items),
+    )
+    for name, info in sorted(result.strata.items()):
+        log.info("stratum %s: %s of %s drawn", name, info.drawn, info.size)
+    for diet, missing in result.shortfalls.items():
+        log.warning(
+            "the dev pools hold too few violators of %s (%s short); the rest is drawn outside the pools",
+            diet.value,
+            missing,
+        )
+    return True
+
+
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:  # pyright: ignore[reportPrivateUsage]
     validate = subparsers.add_parser("validate", help="validate the judges (stage 1)")
     validate.add_argument("--guide", default=str(paths.GUIDE_PATH), help="annotation guide")
@@ -110,3 +178,8 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     rephrasing = actions.add_parser("rephrasing", help="check that the constraint judge tells diets apart")
     rephrasing.add_argument("--seed", type=int, default=DEFAULT_SEED)
     rephrasing.set_defaults(run=run_rephrasing)
+    sample = actions.add_parser("sample", help="draw the stage-1 labelling sample and write its sheet")
+    sample.add_argument("--n", type=int, default=DEFAULT_N, help="about this many recipes (default 40)")
+    sample.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    sample.add_argument("--notes", default=None, help="direction notes file (default: data/stats/...)")
+    sample.set_defaults(run=run_sample)
