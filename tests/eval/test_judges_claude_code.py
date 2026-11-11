@@ -31,6 +31,11 @@ def _result(payload: dict[str, Any], returncode: int = 0) -> RunResult:
     return RunResult(stdout=json.dumps(payload), stderr="", returncode=returncode)
 
 
+def _tokens(payload: dict[str, Any]) -> int:
+    usage = payload["usage"]
+    return usage["input_tokens"] + usage["cache_creation_input_tokens"] + usage["cache_read_input_tokens"]
+
+
 def _with_tokens(payload: dict[str, Any], total: int) -> dict[str, Any]:
     usage = {
         **payload["usage"],
@@ -116,12 +121,13 @@ def test_reply_is_read_from_structured_output_with_summed_tokens(tmp_path: Path)
     runner = FakeRunner(_result(_load("calibration")), _result(_load("ok_topic")))
     reply = _backend(runner, tmp_path).complete(SYSTEM, USER, SCHEMA)
     assert reply.content == {"grade": 3}
-    assert reply.tokens_in == 3 + 230 + 842
-    assert reply.tokens_out == 11
+    recorded = _load("ok_topic")
+    assert reply.tokens_in == _tokens(recorded)
+    assert reply.tokens_out == recorded["usage"]["output_tokens"]
     assert reply.backend == "claude_code"
     assert reply.model == "claude-sonnet-4-6"
     assert reply.cost_usd == Decimal(0)
-    assert reply.cost_equivalent_usd == Decimal("0.0042")
+    assert reply.cost_equivalent_usd == Decimal(str(_load("ok_topic")["total_cost_usd"]))
 
 
 def test_calibration_sets_the_baseline_once(tmp_path: Path) -> None:
@@ -129,14 +135,14 @@ def test_calibration_sets_the_baseline_once(tmp_path: Path) -> None:
     backend = _backend(runner, tmp_path)
     assert backend.baseline is None
     backend.complete(SYSTEM, USER, SCHEMA)
-    assert backend.baseline == 845
+    assert backend.baseline == _tokens(_load("calibration"))
     backend.complete(SYSTEM, USER, SCHEMA)
     assert len(runner.calls) == 3  # one calibration call, two judge calls
 
 
 @pytest.mark.parametrize(("extra", "leaks"), [(0, False), (1, True)])
 def test_context_rule_boundary(tmp_path: Path, extra: int, leaks: bool) -> None:
-    allowed = 845 + -(-600 // 3) + 200
+    allowed = _tokens(_load("calibration")) + -(-600 // 3) + 200
     runner = FakeRunner(
         _result(_load("calibration")), _result(_with_tokens(_load("ok_topic"), allowed + extra))
     )
@@ -238,7 +244,10 @@ def test_model_call_is_a_subscription_call_with_equivalent_cost(tmp_path: Path) 
     call = reply_to_call(reply, run_id="run-1", query_id="dev-feasible-01", step="judge_topic")
     assert call.backend == "claude_code"
     assert call.cost_usd == Decimal(0)
-    assert call.cost_equivalent_usd == Decimal("0.0042")
+    assert call.cost_equivalent_usd == Decimal(str(_load("ok_topic")["total_cost_usd"]))
     assert call.variant == "judge:llm"
     assert call.status == "ok"
-    assert (call.tokens_in, call.tokens_out) == (1075, 11)
+    assert (call.tokens_in, call.tokens_out) == (
+        _tokens(_load("ok_topic")),
+        _load("ok_topic")["usage"]["output_tokens"],
+    )
