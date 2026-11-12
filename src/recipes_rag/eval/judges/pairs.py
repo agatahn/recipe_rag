@@ -9,16 +9,17 @@ description in the annotation guide.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from psycopg import Connection
 
 from recipes_rag.dictionary import Dictionary, Diet, resolve_name
 from recipes_rag.eval.guide import Guide, build_questions
-from recipes_rag.eval.judges.base import Question
+from recipes_rag.eval.judges.base import Judgment, Question
 from recipes_rag.eval.judges.runner import LlmTask
 from recipes_rag.eval.queries.model import EvalQuery
+from recipes_rag.eval.states import Thresholds, constraint_state, recipe_state
 
 # the topic judge grades the unfiltered pool and the rejected sample, never the empty-query control set
 TOPIC_SOURCES = frozenset({"pool_unfiltered", "rejected"})
@@ -125,3 +126,67 @@ def build_plan(
         llm_tasks=list(tasks.values()),
         recipe_questions={rid: list(qs.values()) for rid, qs in per_recipe.items()},
     )
+
+
+def drop_violators(
+    tasks: Sequence[LlmTask],
+    queries: Mapping[str, EvalQuery],
+    dictionary: Dictionary,
+    guide: Guide,
+    *,
+    confidences: Mapping[tuple[int, str], float],
+    thresholds: Thresholds,
+    decider_version: str,
+    llm_diets: Collection[Diet] = (),
+    llm_answers: Mapping[tuple[int, str], str] | None = None,
+) -> tuple[list[LlmTask], int]:
+    """Topic tasks only for recipes that do not already violate their query (DP-019).
+
+    Supply D and the metrics count a recipe only when it satisfies the query's constraints, so grading the
+    topic of a violator is wasted work. A missing judgment makes the state `unknown` and the task stays, so
+    the filter never drops a recipe it cannot show to violate. Diets in `llm_diets` use the LLM's answers
+    (`llm_answers`), the others the Decider's confidences. Other tasks pass through.
+    """
+    answers = llm_answers or {}
+    constraint_cache: dict[str, list[str]] = {}
+    kept: list[LlmTask] = []
+    dropped = 0
+    for task in tasks:
+        if task.kind != "topic":
+            kept.append(task)
+            continue
+        if task.query_id not in constraint_cache:
+            constraint_cache[task.query_id] = [
+                q.question_id for q in _constraint_questions(queries[task.query_id], dictionary, guide)
+            ]
+        states = []
+        for question_id in constraint_cache[task.query_id]:
+            by_llm = question_id.startswith("diet:") and Diet(question_id.split(":", 1)[1]) in set(llm_diets)
+            if by_llm:
+                answer = answers.get((task.recipe_id, question_id))
+                judgment = (
+                    Judgment(task.recipe_id, question_id, "llm", "", "", answer, None) if answer else None
+                )
+            else:
+                p = confidences.get((task.recipe_id, question_id))
+                judgment = (
+                    Judgment(
+                        task.recipe_id,
+                        question_id,
+                        "decider",
+                        decider_version,
+                        "",
+                        "yes" if p >= 0.5 else "no",
+                        p,
+                    )
+                    if p is not None
+                    else None
+                )
+            states.append(
+                constraint_state(judgment, thresholds, negate=question_id.startswith("contains_derived:"))
+            )
+        if recipe_state(states) == "violates":
+            dropped += 1
+        else:
+            kept.append(task)
+    return kept, dropped

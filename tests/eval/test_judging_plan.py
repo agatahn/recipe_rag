@@ -161,3 +161,111 @@ def test_rows_of_unknown_queries_are_ignored_and_an_empty_pool_gives_an_empty_pl
     assert plan.llm_tasks == []
     assert plan.recipe_questions == {}
     assert plan.recipe_ids == []
+
+
+# --- skipping topic for recipes that already violate the query (DP-019) ---------------------
+
+from recipes_rag.eval.judges.pairs import drop_violators  # noqa: E402
+from recipes_rag.eval.judges.runner import LlmTask  # noqa: E402
+from recipes_rag.eval.states import Thresholds  # noqa: E402
+
+THRESHOLDS = Thresholds(t_lo=0.38, t_hi=0.45)
+VERSION = "decider|test|q1|guide2"
+
+
+def _topic(recipe_id: int, query_id: str = "dev-feasible-01") -> LlmTask:
+    return LlmTask(recipe_id, f"topic:{query_id}", query_id, "topic", search_text="lemon cake")
+
+
+def test_topic_is_kept_for_satisfying_and_unknown_recipes_and_dropped_for_violators(
+    guide: Guide, dictionary: Dictionary
+) -> None:
+    query = _query("dev-feasible-01", diets=(Diet.VEGAN,))
+    confidences = {
+        (1, "diet:vegan"): 0.9,
+        (2, "diet:vegan"): 0.1,
+        (4, "diet:vegan"): 0.42,
+    }  # 3 has no judgment
+    kept, dropped = drop_violators(
+        [_topic(i) for i in (1, 2, 3, 4)],
+        {"dev-feasible-01": query},
+        dictionary,
+        guide,
+        confidences=confidences,
+        thresholds=THRESHOLDS,
+        decider_version=VERSION,
+    )
+    assert [t.recipe_id for t in kept] == [1, 3, 4]  # satisfies, unknown (no judgment), unknown (in the band)
+    assert dropped == 1
+
+
+def test_one_violated_constraint_is_enough_to_drop_the_recipe(guide: Guide, dictionary: Dictionary) -> None:
+    query = _query("dev-feasible-01", diets=(Diet.VEGAN, Diet.NUT_FREE))
+    confidences = {(1, "diet:vegan"): 0.9, (1, "diet:nut_free"): 0.05}
+    kept, dropped = drop_violators(
+        [_topic(1)],
+        {"dev-feasible-01": query},
+        dictionary,
+        guide,
+        confidences=confidences,
+        thresholds=THRESHOLDS,
+        decider_version=VERSION,
+    )
+    assert kept == []
+    assert dropped == 1
+
+
+def test_an_excluded_entry_uses_the_negated_confidence(guide: Guide, dictionary: Dictionary) -> None:
+    query = _query("dev-feasible-01", diets=(Diet.VEGAN,), exclude=("egg",))
+    confidences = {
+        (1, "diet:vegan"): 0.9,
+        (1, "contains_derived:egg"): 0.9,  # the judge says "contains egg": the exclusion is violated
+        (2, "diet:vegan"): 0.9,
+        (2, "contains_derived:egg"): 0.05,  # no egg: the exclusion holds
+    }
+    kept, dropped = drop_violators(
+        [_topic(1), _topic(2)],
+        {"dev-feasible-01": query},
+        dictionary,
+        guide,
+        confidences=confidences,
+        thresholds=THRESHOLDS,
+        decider_version=VERSION,
+    )
+    assert [t.recipe_id for t in kept] == [2]
+    assert dropped == 1
+
+
+def test_a_diet_judged_by_the_llm_uses_its_answer_and_keeps_the_recipe_when_it_is_missing(
+    guide: Guide, dictionary: Dictionary
+) -> None:
+    query = _query("dev-feasible-01", diets=(Diet.GLUTEN_FREE,))
+    kept, dropped = drop_violators(
+        [_topic(1), _topic(2), _topic(3)],
+        {"dev-feasible-01": query},
+        dictionary,
+        guide,
+        confidences={(1, "diet:gluten_free"): 0.99, (2, "diet:gluten_free"): 0.99},  # the Decider is not used
+        thresholds=THRESHOLDS,
+        decider_version=VERSION,
+        llm_diets={Diet.GLUTEN_FREE},
+        llm_answers={(1, "diet:gluten_free"): "no", (2, "diet:gluten_free"): "yes"},
+    )
+    assert [t.recipe_id for t in kept] == [2, 3]  # 1 violates, 2 satisfies, 3 has no LLM answer yet
+    assert dropped == 1
+
+
+def test_non_topic_tasks_pass_through_untouched(guide: Guide, dictionary: Dictionary) -> None:
+    query = _query("dev-feasible-01", diets=(Diet.VEGAN,))
+    constraint = LlmTask(1, "diet:vegan", "dev-feasible-01", "constraint", question="Is it vegan?")
+    kept, dropped = drop_violators(
+        [constraint],
+        {"dev-feasible-01": query},
+        dictionary,
+        guide,
+        confidences={(1, "diet:vegan"): 0.01},
+        thresholds=THRESHOLDS,
+        decider_version=VERSION,
+    )
+    assert kept == [constraint]
+    assert dropped == 0

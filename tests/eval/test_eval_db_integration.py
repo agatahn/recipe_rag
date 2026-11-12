@@ -892,7 +892,8 @@ class _FakeLlm:
 
 
 class _FakeDecider:
-    version = "decider|repo@2b52a62|base@b1485b2|q1|guide2"
+    # the real version string, as the commands compute it
+    version = "decider|StrandsAgents/strands-decider-2B-hobson-v21@2b52a62|base@b1485b2|q1|guide2"
 
     def __init__(self) -> None:
         self.recipes: list[int] = []
@@ -1682,3 +1683,39 @@ def test_thresholds_exit_one_when_the_topic_judge_fails_and_two_without_labels(
     assert _validate(tmp_path, guide, "import") == 0
     assert _validate(tmp_path, guide, "judge-labels") == 0
     assert _validate(tmp_path, guide, "thresholds") == 1  # the hand grades 0 against the judge's 3
+
+
+def test_skip_violators_leaves_the_topic_of_violating_recipes_ungraded(
+    eval_conn: psycopg.Connection,
+    pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    from recipes_rag.eval.toml_io import dump_toml
+
+    guide, llm, _, _ = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    thresholds = tmp_path / "thresholds.toml"
+    thresholds.write_text(dump_toml({"t_hi": 0.45, "t_lo": 0.38}), encoding="utf-8")
+    assert _judge(guide, "--judge", "decider") == 0  # the fake Decider says P(yes) = 0.9 for every diet
+    eval_conn.execute(
+        "UPDATE eval.judgments SET confidence = 0.05 WHERE recipe_id = 2 AND question_id = 'diet:vegan'"
+    )
+    eval_conn.commit()
+    with caplog.at_level(logging.INFO):
+        assert _judge(guide, "--judge", "llm", "--skip-violators", "--thresholds", str(thresholds)) == 0
+    assert llm.calls == 1  # recipe 2 violates the query, so its topic is not graded
+    topics = eval_conn.execute("SELECT recipe_id FROM eval.judgments WHERE judge = 'llm'").fetchall()
+    assert [r[0] for r in topics] == [1]
+    assert any("skipping the topic of 1 recipes" in r.getMessage() for r in caplog.records)
+
+
+def test_skip_violators_needs_the_thresholds_file(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    guide, llm, _, _ = _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    missing = tmp_path / "no-thresholds.toml"
+    assert _judge(guide, "--judge", "llm", "--skip-violators", "--thresholds", str(missing)) == 2
+    assert llm.calls == 0

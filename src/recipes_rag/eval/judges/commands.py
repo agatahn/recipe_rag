@@ -24,12 +24,24 @@ from recipes_rag.dictionary import Diet, load_dictionary
 from recipes_rag.errors import EvalInputError
 from recipes_rag.eval import paths
 from recipes_rag.eval.guide import load_guide
-from recipes_rag.eval.judges.base import ConstraintJudge, LlmBackend, check_judge_model
+from recipes_rag.eval.judges.base import (
+    ConstraintJudge,
+    LlmBackend,
+    check_judge_model,
+    decider_version,
+    llm_version,
+)
 from recipes_rag.eval.judges.bedrock import BedrockBackend
-from recipes_rag.eval.judges.cache import PostgresJudgmentCache
+from recipes_rag.eval.judges.cache import PostgresJudgmentCache, read_answers, read_confidences
 from recipes_rag.eval.judges.claude_code import ClaudeCodeBackend
-from recipes_rag.eval.judges.llm import reply_schema
-from recipes_rag.eval.judges.pairs import build_plan, read_pool
+from recipes_rag.eval.judges.decider import (
+    BASE_REVISION,
+    DECIDER_REPO,
+    DECIDER_REVISION,
+    QUESTION_TEMPLATE_VERSION,
+)
+from recipes_rag.eval.judges.llm import PROMPT_VERSION, reply_schema
+from recipes_rag.eval.judges.pairs import build_plan, drop_violators, read_pool
 from recipes_rag.eval.judges.runner import (
     LlmTask,
     RunSummary,
@@ -38,6 +50,7 @@ from recipes_rag.eval.judges.runner import (
     project_cost,
 )
 from recipes_rag.eval.store import fetch_recipe_texts, read_queries
+from recipes_rag.eval.validation.thresholds import read_thresholds
 
 log = logging.getLogger(__name__)
 
@@ -161,10 +174,81 @@ def run_judging(args: argparse.Namespace, settings: Settings) -> bool:
                 items, judge=FACTORIES.decider(settings, guide.version), cache=cache, run_id=run_id
             )
         else:
-            summary = _run_llm(args, settings, conn, plan.llm_tasks, recipes, guide, cache, run_id)
+            tasks = plan.llm_tasks
+            if args.skip_violators:
+                tasks = _without_violators(
+                    args, settings, conn, tasks, queries, plan, dictionary, guide, llm_diets
+                )
+                if not tasks:
+                    log.info("no topic pairs left to judge after skipping the violators")
+                    return True
+            summary = _run_llm(args, settings, conn, tasks, recipes, guide, cache, run_id)
         summary = replace(summary, depth=args.depth)
         _log_summary(summary)
     return summary.stopped not in {"context_leak", "budget"}
+
+
+def _without_violators(
+    args,
+    settings: Settings,
+    conn,
+    tasks,
+    queries,
+    plan,
+    dictionary,
+    guide,
+    llm_diets,
+):
+    """Keep the topic pairs of recipes that do not already violate their query (DP-019)."""
+    path = Path(args.thresholds)
+    if not path.is_file():
+        raise EvalInputError(
+            f"--skip-violators needs the stage-1 thresholds in {path}; run `validate thresholds`"
+        )
+    thresholds, diet_judges = read_thresholds(path)
+    moved = {Diet(name) for name, judge in diet_judges.items() if judge == "llm"} | set(llm_diets)
+    version = decider_version(
+        repo=DECIDER_REPO,
+        revision=DECIDER_REVISION,
+        base_revision=BASE_REVISION,
+        question_template_version=QUESTION_TEMPLATE_VERSION,
+        guide_version=guide.version,
+    )
+    pairs = [(rid, q.question_id) for rid, questions in plan.recipe_questions.items() for q in questions]
+    confidences = read_confidences(conn, "decider", version, pairs)
+    llm_answers: dict[tuple[int, str], str] = {}
+    if moved:
+        for backend in ("claude_code", "bedrock"):
+            llm_answers.update(
+                read_answers(conn, "llm", _llm_version(settings, backend, guide.version), pairs)
+            )
+    kept, dropped = drop_violators(
+        tasks,
+        {q.query_id: q for q in queries},
+        dictionary,
+        guide,
+        confidences=confidences,
+        thresholds=thresholds,
+        decider_version=version,
+        llm_diets=moved,
+        llm_answers=llm_answers,
+    )
+    log.info(
+        "skipping the topic of %s recipes that already violate their query: %s of %s pairs left",
+        dropped,
+        len(kept),
+        len(tasks),
+    )
+    return kept
+
+
+def _llm_version(settings: Settings, backend: str, guide_version: int) -> str:
+    return llm_version(
+        model=settings.llm_judge_model,
+        backend=backend,
+        prompt_version=PROMPT_VERSION,
+        guide_version=guide_version,
+    )
 
 
 def _run_llm(args, settings, conn, tasks, recipes, guide, cache, run_id) -> RunSummary:
@@ -290,4 +374,10 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         choices=[d.value for d in Diet],
         help="a diet the LLM judges instead of the Decider (repeatable; default none)",
     )
+    run.add_argument(
+        "--skip-violators",
+        action="store_true",
+        help="grade the topic only of recipes that do not already violate their query (needs the thresholds)",
+    )
+    run.add_argument("--thresholds", default=str(paths.THRESHOLDS_PATH), help="stage-1 thresholds file")
     run.set_defaults(run=run_judging)
