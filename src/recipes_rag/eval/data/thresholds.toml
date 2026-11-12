@@ -1,3 +1,11 @@
+t_hi = 0.4503
+t_lo = 0.3818
+t_hi_reachable = true
+t_lo_reachable = true
+bands_overlap = false
+labels_fingerprint = "sha256:bdcbc48e0747de3261fd8a479b1a43974ee284469241cf9931baa1d890f69dcd"
+computed_at = "2026-11-12T21:11:57.030825+00:00"
+
 [rephrasing]
 bound = 0.8
 passed = true
@@ -42,5 +50,54 @@ missing = 0
 
 [targets]
 satisfies = 0.95
-violates = 0.9
 topic_agreement_lower = 0.7
+violates = 0.9
+
+[diet_judge]
+[diet_judge.vegan]
+judge = "decider"
+n = 40
+correct = 39
+accuracy = 0.975
+low = 0.8712
+high = 0.9956
+
+[diet_judge.vegetarian]
+judge = "decider"
+n = 40
+correct = 36
+accuracy = 0.9
+low = 0.7695
+high = 0.9604
+
+[diet_judge.gluten_free]
+judge = "decider"
+n = 40
+correct = 36
+accuracy = 0.9
+low = 0.7695
+high = 0.9604
+
+[diet_judge.dairy_free]
+judge = "decider"
+n = 39
+correct = 38
+accuracy = 0.9744
+low = 0.8682
+high = 0.9955
+
+[diet_judge.nut_free]
+judge = "decider"
+n = 40
+correct = 36
+accuracy = 0.9
+low = 0.7695
+high = 0.9604
+
+[topic_judge]
+n = 24
+agreement = 0.9167
+low = 0.7415
+high = 0.9768
+bound = 0.7
+pass = true
