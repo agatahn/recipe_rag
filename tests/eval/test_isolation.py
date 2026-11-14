@@ -104,6 +104,24 @@ def test_system_code_is_isolated_from_evaluation() -> None:
     assert scan(files, allow_ner=[SRC / "data"]) == []
 
 
+def test_variants_package_is_scanned() -> None:
+    """Block 5: the variants package is system code (constitution I, FR-002); all of it is scanned."""
+    variants = SRC / "variants"
+    assert variants.is_dir(), "src/recipes_rag/variants/ is missing"
+    scanned = set(_system_files())
+    modules = sorted(variants.rglob("*.py"))
+    assert modules
+    assert all(module in scanned for module in modules)
+
+
+def test_scan_flags_result_trace_sql(tmp_path: Path) -> None:
+    """System code must not read what the eval runner stored about it (FR-002)."""
+    (tmp_path / "reads_traces.py").write_text(
+        'SQL = "SELECT trace FROM eval.result_traces WHERE run_id = %s"\n', encoding="utf-8"
+    )
+    assert any("reads_traces.py" in p for p in scan([tmp_path / "reads_traces.py"]))
+
+
 def test_judge_side_modules_do_not_use_ground_truth() -> None:
     assert scan_judge_side(_judge_side_files()) == []
 

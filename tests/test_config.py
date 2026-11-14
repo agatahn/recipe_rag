@@ -30,6 +30,31 @@ ENV_VARS = (
     "RECIPES_RAG_JUDGE_BACKOFF_CAP_S",
     "RECIPES_RAG_PARSER_MODEL_ID",
     "RECIPES_RAG_ANSWER_MODEL_ID",
+    "RECIPES_RAG_RRF_K",
+    "RECIPES_RAG_CHANNEL_DEPTH",
+    "RECIPES_RAG_FUSED_DEPTH",
+    "RECIPES_RAG_FINAL_K",
+    "RECIPES_RAG_ANSWER_MAX_TOKENS",
+    "RECIPES_RAG_ANSWER_DIRECTIONS_CHARS",
+    "RECIPES_RAG_LLM_PRICE_IN_PER_M_USD",
+    "RECIPES_RAG_LLM_PRICE_OUT_PER_M_USD",
+    "RECIPES_RAG_LLM_PRICE_SOURCE",
+    "RECIPES_RAG_RERANKER_BACKEND",
+    "RECIPES_RAG_RERANKER_MODEL_PACKAGE_ARN",
+    "RECIPES_RAG_RERANKER_EXECUTION_ROLE_ARN",
+    "RECIPES_RAG_RERANKER_INSTANCE_TYPE",
+    "RECIPES_RAG_RERANKER_ENDPOINT_PREFIX",
+    "RECIPES_RAG_RERANKER_READY_TIMEOUT_S",
+    "RECIPES_RAG_RERANKER_MAX_SESSION_S",
+    "RECIPES_RAG_RERANKER_IDLE_S",
+    "RECIPES_RAG_RERANKER_HEARTBEAT_S",
+    "RECIPES_RAG_RERANKER_LEFTOVER_AFTER_S",
+    "RECIPES_RAG_RERANKER_INSTANCE_PRICE_USD_H",
+    "RECIPES_RAG_RERANKER_SOFTWARE_PRICE_USD_H",
+    "RECIPES_RAG_RERANKER_PRICE_SOURCE",
+    "RECIPES_RAG_BLOCK_BUDGET_USD",
+    "RECIPES_RAG_BLOCK_STARTED_AT",
+    "RECIPES_RAG_DEV_CONCURRENCY",
     "AWS_REGION",
     "AWS_PROFILE",
 )
@@ -63,11 +88,22 @@ def test_project_settings_use_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_aws_settings_use_standard_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_REGION", "eu-north-1")
     monkeypatch.setenv("AWS_PROFILE", "research")
     settings = get_settings(env_file=None)
-    assert settings.aws_region == "us-east-1"
+    assert settings.aws_region == "eu-north-1"
     assert settings.aws_profile == "research"
+
+
+@pytest.mark.parametrize("region", ["us-east-1", "eu-central-1", "us-west-2"])
+def test_region_other_than_the_project_region_is_refused(
+    monkeypatch: pytest.MonkeyPatch, region: str
+) -> None:
+    """Every client takes its Region from this one setting, so refusing it here keeps every call in
+    eu-north-1 (FR-005)."""
+    monkeypatch.setenv("AWS_REGION", region)
+    with pytest.raises(ConfigError, match=r"(?i)aws_region.*eu-north-1"):
+        get_settings(env_file=None)
 
 
 @pytest.mark.parametrize(
@@ -133,6 +169,66 @@ def test_evaluation_defaults() -> None:
     haiku = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
     assert settings.parser_model_id == haiku
     assert settings.answer_model_id == haiku
+
+
+def test_block5_defaults() -> None:
+    settings = get_settings(env_file=None)
+    assert (settings.rrf_k, settings.channel_depth, settings.fused_depth, settings.final_k) == (
+        60,
+        50,
+        50,
+        10,
+    )
+    assert settings.answer_max_tokens == 500
+    assert settings.answer_directions_chars == 600
+    assert settings.reranker_backend == "cohere_sagemaker"
+    assert settings.reranker_model_package_arn is None
+    assert settings.reranker_execution_role_arn is None
+    assert settings.reranker_instance_type == "ml.g5.xlarge"
+    assert settings.reranker_endpoint_prefix == "recipes-rag-rerank-"
+    assert settings.reranker_ready_timeout_s == 1200
+    assert settings.reranker_max_session_s == 3 * 3600
+    assert settings.reranker_idle_s == 30 * 60
+    assert settings.reranker_heartbeat_s == 60
+    assert settings.reranker_leftover_after_s == 10 * 60
+    assert settings.reranker_software_price_usd_h == 3.50
+    assert settings.block_budget_usd == 30
+    assert settings.dev_concurrency == 4
+
+
+def test_final_k_is_fixed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final k is not a tuning parameter (FR-031a): every variant returns at most 10."""
+    monkeypatch.setenv("RECIPES_RAG_FINAL_K", "20")
+    with pytest.raises(ConfigError, match="final_k"):
+        get_settings(env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "field"),
+    [
+        ("RECIPES_RAG_RRF_K", "0", "rrf_k"),
+        ("RECIPES_RAG_CHANNEL_DEPTH", "5", "channel_depth"),
+        ("RECIPES_RAG_FUSED_DEPTH", "5", "fused_depth"),
+        ("RECIPES_RAG_RERANKER_BACKEND", "local", "reranker_backend"),
+        ("RECIPES_RAG_RERANKER_HEARTBEAT_S", "0", "reranker_heartbeat_s"),
+        ("RECIPES_RAG_BLOCK_BUDGET_USD", "0", "block_budget_usd"),
+        ("RECIPES_RAG_DEV_CONCURRENCY", "0", "dev_concurrency"),
+    ],
+)
+def test_invalid_block5_value_names_the_field(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str, field: str
+) -> None:
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ConfigError, match=field):
+        get_settings(env_file=None)
+
+
+def test_leftover_age_must_exceed_the_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A live session must never look stale between two heartbeats (DP-026)."""
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_HEARTBEAT_S", "120")
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_LEFTOVER_AFTER_S", "120")
+    with pytest.raises(ConfigError, match="leftover"):
+        get_settings(env_file=None)
 
 
 def test_evaluation_settings_use_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
