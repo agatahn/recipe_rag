@@ -127,3 +127,18 @@ def test_a_response_without_the_tool_call_is_invalid(settings) -> None:
     }
     with pytest.raises(ParserError, match="tool call"):
         parse(parser(settings, FakeClient(text_only, text_only), []))
+
+
+def test_the_prompt_examples_use_only_listed_topics_and_always_give_keywords(settings) -> None:
+    import re
+
+    from recipes_rag.core.prompts import load_prompt
+
+    text = load_prompt("parser").text
+    names = {t.name for t in TOPICS}
+    examples = text.split("Examples (request, then fields):")[1].split("Topics:")[0]
+    used = re.findall(r"topic ([a-z][a-z ]*?);", examples)
+    assert used
+    assert all(u == "null" or u in names for u in used)
+    assert examples.count("keywords") >= examples.count("topic ")  # every example gives keywords
+    assert load_prompt("parser").version == 2
