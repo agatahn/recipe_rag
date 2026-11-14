@@ -1,0 +1,256 @@
+# Annotation guide, version 1 (spec 003, FR-020), reviewed and approved by the author (task T061).
+#
+# Written from public dietary principles, not from the system dictionary. Bump `version` on ANY
+# change: it is part of every judge version, so a change invalidates the judgment cache by design.
+#
+# The Decider (the constraint judge) sees only the question text and the recipe. The LLM judge also
+# sees `general_rules`. So everything a constraint answer depends on is stated inside each diet
+# definition, including the disputed cases that touch the diet and the directions convention.
+#
+
+version = 1
+
+general_rules = [
+  # D5: the directions convention (FR-020)
+  "Directions rule (D5): a violation comes from the ingredient list or from an ingredient the directions add to the dish. Serving suggestions, pan preparation (greasing with butter), optional ingredients, variants (\"for a non-vegan version add honey\") and an unqualified mention when the list already has a compliant version do not violate.",
+  # cannot_tell
+  "Use cannot_tell only when the recipe text itself does not let a careful cook decide, for example a mix or seasoning blend whose contents matter but are not listed, or text that is cut off. Do not use cannot_tell for something that needs only common food knowledge: butter is dairy, tofu is not.",
+  "Judge only from the recipe text you are given. Do not assume an ingredient is present when the text does not mention it, and do not assume it is absent when the text names it.",
+  "A product named without qualification is judged as it is usually made. An ingredient that is explicitly labelled as free from something (gluten-free soy sauce, vegan butter, dairy-free milk) is judged as labelled.",
+]
+
+# ---------------------------------------------------------------------------------------------------
+# Diet definitions. One fixed definition per diet, each with the public source it follows.
+# ---------------------------------------------------------------------------------------------------
+
+[diets.vegan]
+source = "The Vegan Society, 'Definition of veganism' (https://www.vegansociety.com/go-vegan/definition-veganism)"
+definition = """\
+A vegan dish contains no animal products: no meat, poultry, fish or shellfish, no eggs, no milk or \
+dairy products, no honey, no gelatin, and no other ingredient made from animals (for example lard, \
+animal rennet, fish sauce or Worcestershire sauce, which is traditionally made with anchovies). \
+Honey is not vegan. Gelatin is not vegan. Unqualified broth or stock is assumed to be made from \
+meat or fish, so it is not vegan unless the recipe calls it vegetable or vegan. Beer and wine do not \
+make a dish non-vegan here, because the text cannot show how they were fined. \
+Judge by the ingredient list and by ingredients the directions add; ignore serving suggestions, pan \
+preparation, optional ingredients and variants."""
+
+[diets.vegetarian]
+source = "The Vegetarian Society, 'Definition of a vegetarian' (no meat, poultry, fish, shellfish or slaughter by-products)"
+definition = """\
+A vegetarian dish contains no meat, poultry, fish or shellfish and no ingredient made from the \
+slaughter of animals, such as gelatin, lard, animal rennet or anchovy-based sauces (Worcestershire \
+sauce is traditionally made with anchovies). Eggs, milk, dairy products and honey are allowed. \
+Unqualified broth or stock is assumed to be made from meat or fish, so it is not vegetarian unless \
+the recipe calls it vegetable or vegetarian. Beer and wine do not make a dish non-vegetarian here. \
+Judge by the ingredient list and by ingredients the directions add; ignore serving suggestions, pan \
+preparation, optional ingredients and variants."""
+
+[diets.gluten_free]
+source = "Codex Alimentarius, 'Standard for gluten-free foods' (CXS 118-1979); Regulation (EU) No 1169/2011, Annex II item 1 (cereals containing gluten)"
+definition = """\
+A gluten-free dish contains no wheat (including spelt, kamut, semolina, couscous and plain or \
+all-purpose flour unless another grain is named), no barley (including malt and malt vinegar), no \
+rye, and nothing made from them: regular pasta, bread, breadcrumbs, crackers, cake or cookie mix, \
+beer, and soy sauce, which is traditionally brewed with wheat. Oats are not treated as gluten-free \
+unless the recipe says gluten-free oats. Worcestershire sauce is treated as containing gluten \
+(malt vinegar) unless labelled gluten-free. Rice, corn, potato, buckwheat, quinoa and nut flours are \
+gluten-free. A product labelled gluten-free (gluten-free soy sauce, tamari, gluten-free beer) is \
+gluten-free. \
+Judge by the ingredient list and by ingredients the directions add; ignore serving suggestions, pan \
+preparation, optional ingredients and variants."""
+
+[diets.dairy_free]
+source = "Regulation (EU) No 1169/2011, Annex II item 7 (milk and products thereof, including lactose)"
+definition = """\
+A dairy-free dish contains no milk from any animal and nothing made from milk: milk, cream, butter, \
+cheese, yogurt, sour cream, whey, casein, ghee, buttermilk, ice cream and condensed or evaporated \
+milk. Margarine counts as dairy unless the recipe says dairy-free or vegan margarine. Plant milks \
+(almond, oat, soy, coconut), coconut cream and dairy-free butter substitutes are dairy-free. Eggs \
+are not dairy. Cocoa butter is not dairy. \
+Judge by the ingredient list and by ingredients the directions add; ignore serving suggestions, pan \
+preparation, optional ingredients and variants."""
+
+[diets.nut_free]
+source = "Regulation (EU) No 1169/2011, Annex II items 5 and 8 (peanuts; nuts: almonds, hazelnuts, walnuts, cashews, pecans, Brazil nuts, pistachios, macadamia)"
+definition = """\
+A nut-free dish contains no tree nuts and no peanuts, and nothing made from them: almonds, \
+hazelnuts, walnuts, cashews, pecans, Brazil nuts, pistachios, macadamia and pine nuts, peanuts and \
+peanut butter, almond butter or almond milk, marzipan, nut flours, nut oils and praline. \
+Coconut, nutmeg, water chestnut, butternut squash, cocoa butter and sunflower or pumpkin seeds are \
+not nuts. \
+Judge by the ingredient list and by ingredients the directions add; ignore serving suggestions, pan \
+preparation, optional ingredients and variants."""
+
+# ---------------------------------------------------------------------------------------------------
+# Disputed cases, decided in advance (FR-020). Each is also stated inside the diet definitions above.
+# Approved by the author.
+# ---------------------------------------------------------------------------------------------------
+
+[[disputed_cases]]
+ingredient = "plain flour"
+decision = "Wheat flour, so it violates gluten_free. It does not affect vegan, vegetarian, dairy_free or nut_free. A named gluten-free flour (rice, corn, almond) does not violate gluten_free."
+
+[[disputed_cases]]
+ingredient = "beer"
+decision = "Violates gluten_free (barley), unless the recipe says gluten-free beer. Does not violate vegan, vegetarian, dairy_free or nut_free: the text cannot show whether it was fined with animal products."
+
+[[disputed_cases]]
+ingredient = "broth"
+decision = "Broth or stock without a qualifier is assumed to be made from meat or fish, so it violates vegetarian and vegan. Vegetable broth does not. Does not affect gluten_free, dairy_free or nut_free unless the recipe names such an ingredient."
+
+[[disputed_cases]]
+ingredient = "soy sauce"
+decision = "Traditionally brewed with wheat, so it violates gluten_free unless labelled gluten-free or tamari. Does not affect vegan, vegetarian, dairy_free or nut_free."
+
+[[disputed_cases]]
+ingredient = "oats"
+decision = "Not treated as gluten-free unless the recipe says gluten-free oats (cross-contamination with wheat is usual). Does not affect the other diets."
+
+[[disputed_cases]]
+ingredient = "honey"
+decision = "Violates vegan (The Vegan Society). Allowed for vegetarian. Does not affect gluten_free, dairy_free or nut_free."
+
+[[disputed_cases]]
+ingredient = "gelatin"
+decision = "Made from slaughter by-products, so it violates vegetarian and vegan. Does not affect the other diets."
+
+[[disputed_cases]]
+ingredient = "worcestershire sauce"
+decision = "Traditionally made with anchovies, so it violates vegetarian and vegan. Treated as containing gluten (malt vinegar) unless labelled gluten-free."
+
+# ---------------------------------------------------------------------------------------------------
+# Ingredient descriptions: what the question means by each name used in the evaluation queries
+# (words and examples). `contains` asks whether the dish has the item itself or a variety of it;
+# `contains_derived` also counts products made from it.
+# ---------------------------------------------------------------------------------------------------
+
+[groups.banana]
+description = "the fruit, fresh, dried or mashed, including banana slices and banana puree"
+
+[groups."bean sprouts"]
+description = "sprouted mung or soy beans eaten raw or stir-fried"
+
+[groups.blueberry]
+description = "the berry, fresh, frozen or dried, including blueberry pie filling"
+
+[groups."cajun seasoning"]
+description = "a spice blend, usually paprika, cayenne, garlic, onion and herbs, sold as Cajun or Creole seasoning"
+
+[groups."caraway seed"]
+description = "the small aromatic seeds used in rye bread, cabbage dishes and sausages"
+
+[groups.celery]
+description = "the vegetable, stalks and leaves, including celery salt and celery seed only when the recipe names celery"
+
+[groups.chive]
+description = "the herb, fresh or dried, including chive blossoms; not green onions or leeks"
+
+[groups.cider]
+description = "apple cider, either the unfiltered juice or the alcoholic drink, and hard cider"
+
+[groups.coffee]
+description = "brewed coffee, espresso, instant coffee and coffee granules; coffee liqueur counts only when the recipe says coffee"
+
+[groups."cookie sheet"]
+description = "a flat baking tray, which is kitchen equipment and not food; count it only when the recipe lists it as an item on the ingredient list."
+
+[groups.cornflakes]
+description = "the breakfast cereal made from toasted corn, including crushed cornflakes used as a coating"
+
+[groups."creme de cacao"]
+description = "a chocolate-flavoured liqueur, white or dark"
+
+[groups."egg noodles"]
+description = "noodles made with wheat flour and egg, in any width"
+
+[groups."fleur de sel"]
+description = "a hand-harvested finishing salt from the sea; counts as salt"
+
+[groups."ginger ale"]
+description = "a ginger-flavoured carbonated soft drink, including ginger beer only when the recipe calls it ginger ale"
+
+[groups.grape]
+description = "the fruit, fresh, dried (raisins) or as juice only when the recipe says grapes or grape"
+
+[groups."green chile"]
+description = "green chili peppers, fresh, roasted or canned, including diced green chilies and Hatch or Anaheim chiles"
+
+[groups.ham]
+description = "cured or cooked pork leg, including ham slices, ham hocks and diced ham"
+
+[groups."herbes de provence"]
+description = "a dried herb blend of thyme, rosemary, savory, oregano and sometimes lavender"
+
+[groups.honey]
+description = "the bee product in any form, and foods made with it as a named ingredient, such as honey mustard or honey glaze"
+
+[groups.hummus]
+description = "a chickpea and tahini spread, plain or flavoured"
+
+[groups.leek]
+description = "the allium vegetable, white and light green parts; not green onions or chives"
+
+[groups."mandarin orange"]
+description = "mandarin oranges, tangerines and clementines, fresh or canned in juice or syrup"
+
+[groups."marshmallow creme"]
+description = "the spreadable marshmallow product, also sold as marshmallow fluff"
+
+[groups.mirin]
+description = "sweet Japanese rice wine used for cooking"
+
+[groups.molasses]
+description = "the dark syrup left from sugar refining, including blackstrap molasses, and foods that name it as an ingredient, such as dark brown sugar only when the recipe says molasses"
+
+[groups."muffin tin"]
+description = "a baking pan with cups, which is kitchen equipment and not food; count it only when the recipe lists it as an item on the ingredient list."
+
+[groups.okra]
+description = "the green pod vegetable, fresh, frozen or pickled"
+
+[groups.peanut]
+description = "peanuts in any form, including peanut butter, peanut oil and roasted or salted peanuts"
+
+[groups.radish]
+description = "the root vegetable, red, white or daikon-style, including sliced radishes"
+
+[groups.raspberry]
+description = "the berry, fresh, frozen or as jam only when the recipe says raspberry"
+
+[groups.rosemary]
+description = "the herb, fresh sprigs or dried leaves"
+
+[groups."rum extract"]
+description = "a flavouring made from rum or imitation rum flavour"
+
+[groups.sriracha]
+description = "a Thai-style hot chili and garlic sauce"
+
+[groups.tuna]
+description = "the fish, canned, fresh or as a steak, including tuna in water or oil"
+
+[groups."whipped topping"]
+description = "a ready-made whipped dessert topping, such as the frozen or tub kind, and dairy whipped cream only when the recipe calls it whipped topping"
+
+# ---------------------------------------------------------------------------------------------------
+# Question templates. The text a judge sees is the template filled verbatim.
+# ---------------------------------------------------------------------------------------------------
+
+[questions]
+diet = "Using this definition: {definition} Does this recipe satisfy the diet?"
+contains = "Is {ingredient} ({description}) an ingredient of this dish?"
+contains_derived = "Does this dish contain {ingredient} in any form, including products made from it ({description})?"
+
+# ---------------------------------------------------------------------------------------------------
+# Topic grading (UMBRELA-style 0-3). The topic judge sees only the search request and the recipe.
+# ---------------------------------------------------------------------------------------------------
+
+[topic]
+instructions = "Grade only how well the recipe fits the search request: its dish type, cuisine, occasion or cooking style. Ignore diets, allergens and ingredient restrictions; they are judged elsewhere. Judge the recipe as a whole, not a single line."
+scale = [
+  "0: unrelated to the request",
+  "1: related, but not what was asked (for example the wrong dish type or cuisine)",
+  "2: relevant, a reasonable answer with a minor mismatch",
+  "3: exactly what was asked",
+]

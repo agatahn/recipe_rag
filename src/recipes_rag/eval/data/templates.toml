@@ -1,0 +1,85 @@
+# Query templates (spec 003). Slots: {topic} {diets} {ingredient} {excluded}; every hard constraint is stated.
+# Several phrasings per constraint type; the generator picks one by seed. English only (constitution).
+
+[[template]]
+id = "feasible-none"
+kind = "feasible"
+condition = "none"
+phrasings = [
+  "{diets} {topic}",
+  "a {diets} {topic} recipe",
+  "show me {diets} {topic} recipes",
+  "I am looking for a {diets} {topic}",
+]
+
+[[template]]
+id = "feasible-exclude"
+kind = "feasible"
+condition = "exclude"
+phrasings = [
+  "{diets} {topic} without {ingredient}",
+  "a {diets} {topic} that has no {ingredient}",
+  "{diets} {topic} recipe with no {ingredient}",
+  "I want a {diets} {topic} without any {ingredient}",
+]
+
+[[template]]
+id = "feasible-require"
+kind = "feasible"
+condition = "require"
+phrasings = [
+  "{diets} {topic} with {ingredient}",
+  "a {diets} {topic} made with {ingredient}",
+  "{diets} {topic} recipe that uses {ingredient}",
+  "I want a {diets} {topic} containing {ingredient}",
+]
+
+[[template]]
+id = "empty-none"
+kind = "empty"
+condition = "none"
+phrasings = [
+  "{diets} {topic}",
+  "a {diets} {topic} recipe",
+  "show me {diets} {topic} recipes",
+]
+
+[[template]]
+id = "empty-exclude"
+kind = "empty"
+condition = "exclude"
+phrasings = [
+  "{diets} {topic} without {ingredient}",
+  "a {diets} {topic} that has no {ingredient}",
+  "{diets} {topic} recipe with no {ingredient}",
+]
+
+[[template]]
+id = "empty-require"
+kind = "empty"
+condition = "require"
+phrasings = [
+  "{diets} {topic} with {ingredient}",
+  "a {diets} {topic} made with {ingredient}",
+  "{diets} {topic} recipe that uses {ingredient}",
+]
+
+[[template]]
+id = "contradiction-diet"
+kind = "contradiction"
+condition = "contradiction_diet"
+phrasings = [
+  "{diets} {topic} with {ingredient}",
+  "a {diets} {topic} containing {ingredient}",
+  "{diets} {topic} made with {ingredient}",
+]
+
+[[template]]
+id = "contradiction-exclude"
+kind = "contradiction"
+condition = "contradiction_exclude"
+phrasings = [
+  "{topic} with {ingredient} but without {excluded}",
+  "a {topic} containing {ingredient} and no {excluded}",
+  "{topic} that uses {ingredient} and has no {excluded}",
+]

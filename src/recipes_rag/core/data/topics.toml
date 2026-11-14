@@ -1,0 +1,291 @@
+# Topic list (spec 003, FR-011), adopted in DP-018 (08.11.2026).
+# 20 concrete topics (dish types frequent in sample titles) and 20 abstract topics (cuisine, occasion,
+# technique). Allowed: 18-22 per kind. Names are lowercase English and unique.
+#   search_phrase: what goes into the query's `search_text`
+#   keywords:      words for the full-text channel
+# Keep diet words (vegan, gluten-free, ...) out of every field: ranking never sees diets (constitution III).
+# Topics are soft signals only; they are never used as filters.
+
+# --- concrete: dish types ----------------------------------------------------------------------------
+
+[[topic]]
+name = "casserole"
+kind = "concrete"
+description = "Baked one-dish meal of layered or mixed ingredients"
+search_phrase = "casserole"
+keywords = ["casserole"]
+
+[[topic]]
+name = "soup"
+kind = "concrete"
+description = "Liquid dish served hot, from broths to cream soups"
+search_phrase = "soup"
+keywords = ["soup"]
+
+[[topic]]
+name = "salad"
+kind = "concrete"
+description = "Cold or room-temperature dish of mixed ingredients with a dressing"
+search_phrase = "salad"
+keywords = ["salad"]
+
+[[topic]]
+name = "cookies"
+kind = "concrete"
+description = "Small baked sweet cakes, drop, rolled or bar cookies"
+search_phrase = "cookies"
+keywords = ["cookies", "cookie"]
+
+[[topic]]
+name = "pie"
+kind = "concrete"
+description = "Pastry crust filled with sweet or savoury filling"
+search_phrase = "pie"
+keywords = ["pie"]
+
+[[topic]]
+name = "cake"
+kind = "concrete"
+description = "Baked sweet batter dessert, layered or single"
+search_phrase = "cake"
+keywords = ["cake"]
+
+[[topic]]
+name = "bread"
+kind = "concrete"
+description = "Baked loaf or quick bread"
+search_phrase = "bread"
+keywords = ["bread", "loaf"]
+
+[[topic]]
+name = "dip"
+kind = "concrete"
+description = "Thick spread or sauce for scooping with chips or vegetables"
+search_phrase = "dip"
+keywords = ["dip"]
+
+[[topic]]
+name = "stew"
+kind = "concrete"
+description = "Slow-simmered chunks of meat or vegetables in thick gravy"
+search_phrase = "stew"
+keywords = ["stew"]
+
+[[topic]]
+name = "chili"
+kind = "concrete"
+description = "Spiced bean and meat stew"
+search_phrase = "chili"
+keywords = ["chili"]
+
+[[topic]]
+name = "pizza"
+kind = "concrete"
+description = "Flatbread base with sauce and toppings"
+search_phrase = "pizza"
+keywords = ["pizza"]
+
+[[topic]]
+name = "pasta"
+kind = "concrete"
+description = "Noodle dish with sauce, baked or stovetop"
+search_phrase = "pasta"
+keywords = ["pasta", "noodles"]
+
+[[topic]]
+name = "muffins"
+kind = "concrete"
+description = "Small individual quick breads, sweet or savoury"
+search_phrase = "muffins"
+keywords = ["muffins", "muffin"]
+
+[[topic]]
+name = "pudding"
+kind = "concrete"
+description = "Soft set dessert, custard, rice or bread pudding"
+search_phrase = "pudding"
+keywords = ["pudding"]
+
+[[topic]]
+name = "bars"
+kind = "concrete"
+description = "Baked or no-bake sweet squares cut from a pan"
+search_phrase = "bars"
+keywords = ["bars"]
+
+[[topic]]
+name = "rolls"
+kind = "concrete"
+description = "Yeast rolls, buns and rolled pastries"
+search_phrase = "rolls"
+keywords = ["rolls", "buns"]
+
+[[topic]]
+name = "dressing"
+kind = "concrete"
+description = "Sauce for salads and cold dishes"
+search_phrase = "dressing"
+keywords = ["dressing"]
+
+[[topic]]
+name = "fudge"
+kind = "concrete"
+description = "Soft sugar candy, usually chocolate"
+search_phrase = "fudge"
+keywords = ["fudge"]
+
+[[topic]]
+name = "sauce"
+kind = "concrete"
+description = "Cooked or cold sauce served with a main dish"
+search_phrase = "sauce"
+keywords = ["sauce"]
+
+[[topic]]
+name = "steak"
+kind = "concrete"
+description = "Thick cut of meat cooked quickly at high heat"
+search_phrase = "steak"
+keywords = ["steak"]
+
+# --- abstract: cuisine, occasion, technique ----------------------------------------------------------------
+
+[[topic]]
+name = "italian dish"
+kind = "abstract"
+description = "Dish in the style of Italian cooking"
+search_phrase = "italian dish"
+keywords = ["italian"]
+
+[[topic]]
+name = "mexican dish"
+kind = "abstract"
+description = "Dish in the style of Mexican cooking"
+search_phrase = "mexican dish"
+keywords = ["mexican"]
+
+[[topic]]
+name = "asian dish"
+kind = "abstract"
+description = "Dish in the style of East or Southeast Asian cooking"
+search_phrase = "asian dish"
+keywords = ["asian", "oriental"]
+
+[[topic]]
+name = "southern comfort food"
+kind = "abstract"
+description = "Hearty home cooking from the American South"
+search_phrase = "southern comfort food"
+keywords = ["southern", "comfort"]
+
+[[topic]]
+name = "greek dish"
+kind = "abstract"
+description = "Dish in the style of Greek cooking"
+search_phrase = "greek dish"
+keywords = ["greek"]
+
+[[topic]]
+name = "weeknight dinner"
+kind = "abstract"
+description = "Quick, simple main course for an ordinary evening"
+search_phrase = "weeknight dinner"
+keywords = ["quick", "easy", "dinner"]
+
+[[topic]]
+name = "holiday dessert"
+kind = "abstract"
+description = "Sweet dish for festive occasions"
+search_phrase = "holiday dessert"
+keywords = ["holiday", "christmas", "dessert"]
+
+[[topic]]
+name = "party appetizer"
+kind = "abstract"
+description = "Finger food or starter for guests"
+search_phrase = "party appetizer"
+keywords = ["party", "appetizer"]
+
+[[topic]]
+name = "breakfast dish"
+kind = "abstract"
+description = "Morning meal or brunch dish"
+search_phrase = "breakfast dish"
+keywords = ["breakfast", "brunch"]
+
+[[topic]]
+name = "picnic food"
+kind = "abstract"
+description = "Portable dish that is good cold or at room temperature"
+search_phrase = "picnic food"
+keywords = ["picnic"]
+
+[[topic]]
+name = "potluck dish"
+kind = "abstract"
+description = "Large-batch dish that travels well to a shared meal"
+search_phrase = "potluck dish"
+keywords = ["potluck", "crowd"]
+
+[[topic]]
+name = "kid friendly snack"
+kind = "abstract"
+description = "Simple snack that children like"
+search_phrase = "kid friendly snack"
+keywords = ["kids", "snack"]
+
+[[topic]]
+name = "slow cooker meal"
+kind = "abstract"
+description = "Meal cooked for hours in a slow cooker or crock pot"
+search_phrase = "slow cooker meal"
+keywords = ["slow", "cooker", "crock"]
+
+[[topic]]
+name = "grilled dish"
+kind = "abstract"
+description = "Dish cooked over direct heat on a grill"
+search_phrase = "grilled dish"
+keywords = ["grilled", "grill", "barbecue"]
+
+[[topic]]
+name = "baked dish"
+kind = "abstract"
+description = "Dish finished in the oven"
+search_phrase = "baked dish"
+keywords = ["baked", "bake", "oven"]
+
+[[topic]]
+name = "no bake dessert"
+kind = "abstract"
+description = "Sweet dish that sets in the refrigerator instead of the oven"
+search_phrase = "no bake dessert"
+keywords = ["no-bake", "refrigerator", "dessert"]
+
+[[topic]]
+name = "one pot meal"
+kind = "abstract"
+description = "Whole meal cooked in a single pot or pan"
+search_phrase = "one pot meal"
+keywords = ["one-pot", "skillet", "pot"]
+
+[[topic]]
+name = "roasted dish"
+kind = "abstract"
+description = "Dish roasted in the oven at high heat"
+search_phrase = "roasted dish"
+keywords = ["roasted", "roast"]
+
+[[topic]]
+name = "fried dish"
+kind = "abstract"
+description = "Dish pan-fried or deep-fried"
+search_phrase = "fried dish"
+keywords = ["fried", "fry"]
+
+[[topic]]
+name = "stuffed dish"
+kind = "abstract"
+description = "Dish with a filling inside a vegetable, meat or pastry"
+search_phrase = "stuffed dish"
+keywords = ["stuffed"]

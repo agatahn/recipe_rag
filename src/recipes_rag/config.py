@@ -36,6 +36,24 @@ class Settings(BaseSettings):
     qwen_batch_size: int = Field(default=16, gt=0)
     local_device: Literal["auto", "cpu", "cuda"] = "auto"
 
+    # Evaluation (block 4): the LLM judge, its limits and the shared validation targets.
+    llm_judge_model: str = "claude-sonnet-4-6"
+    bedrock_judge_model_id: str = "eu.anthropic.claude-sonnet-4-6"
+    llm_judge_backend: Literal["claude_code", "bedrock"] = "claude_code"
+    claude_code_path: str = "claude"
+    llm_judge_concurrency: int = Field(default=4, ge=1, le=16)
+    judge_timeout_s: int = Field(default=120, gt=0)
+    judge_budget_usd: float = Field(default=40, gt=0)
+    threshold_target_satisfies: float = Field(default=0.95, gt=0, lt=1)
+    threshold_target_violates: float = Field(default=0.90, gt=0, lt=1)
+    rephrasing_bound: float = Field(default=0.80, gt=0, lt=1)
+    topic_agreement_bound: float = Field(default=0.70, gt=0, lt=1)
+    judge_max_attempts: int = Field(default=5, ge=1)
+    judge_backoff_cap_s: int = Field(default=60, gt=0)
+    # Block 5 system models, declared now so that FR-002 (judge differs from the system) is checkable.
+    parser_model_id: str = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    answer_model_id: str = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+
 
 def get_settings(env_file: Path | None = DEFAULT_ENV_FILE) -> Settings:
     """Build the settings; `env_file=None` ignores `.env` (tests). Raises `ConfigError` naming the field."""

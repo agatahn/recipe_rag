@@ -92,6 +92,47 @@ Titan is billed at 0.021 USD per million input tokens in eu-north-1 (on-demand, 
 2026-11-07; [DP-016](docs/decisions.md)). Its wall-clock time reflects the account's on-demand rate
 limit (about 1.4 recipes/s, throttled above a few requests per second), not the model's speed. The longest recipe is 2 504 Titan tokens, well under its 8 192 limit.
 
+## Evaluation
+
+Block 4 builds the evaluation set and the judges that every pipeline variant is later measured with
+(specification: [specs/003-evaluation-set](specs/003-evaluation-set/spec.md); decisions
+DP-013 to DP-022 in [docs/decisions.md](docs/decisions.md), in Polish). Everything lives in
+`src/recipes_rag/eval/` and runs through one command, `uv run recipes-eval <step>`.
+
+**Rebuild order** (each step is cached or idempotent): `ground-truth` (auxiliary labels from `NER` and
+the dictionary) -> `queries propose|import` (62 queries: 40 test `feasible`, 3 `empty`, 4 `contradiction`
+plus a dev split) -> `reference build` (unfiltered pools from three embeddings and full-text search,
+rejected sample, control sets of the `empty` queries) -> `judge run --judge decider` and
+`judge run --judge llm --depth 50 --skip-violators` -> `validate ...` (stage-1 thresholds from about
+40 hand-labelled recipes) -> `supply` -> `empty-review` -> `freeze` and `report`. The version-controlled
+inputs (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`) contain no recipe text.
+
+**Who judges what.** Returned recipes are judged from their full text by judges that do not use the
+system dictionary: the Strands Decider 2B (local, on a GPU) answers the diet and ingredient questions,
+and Claude Sonnet 4.6 grades the topic from 0 to 3. A diet moves to the LLM judge only if the Decider
+fails the hand-label check on it (none did). The LLM judge runs through Claude Code on a subscription
+(with a guard that its context holds only the judge prompt) or, with the same prompt, on Amazon Bedrock.
+Judgments are cached once per (recipe, question).
+
+**What the ground truth guarantees, and what it does not.** `NER` names miss modifiers and
+alternatives, so its labels are only used to select queries and to cross-check the system tags. The
+share of recipes whose diet `NER` cannot decide is 0.2 to 0.5 percent per diet (114 to 250 of 50 000),
+and about 4.9 percent of `NER` names are not recognised by the dictionary
+(from the cross-check report of `ground-truth`). A diet tag means "no violating ingredient was recognised", never a
+guarantee.
+
+### Limits
+
+- One annotator, who also wrote the ingredient dictionary and the annotation guide.
+- Judge errors are measured on about 40 hand-labelled recipes and reported, not corrected.
+- Emptiness of the three `empty` queries is confirmed for the control set that was reviewed, not for
+  the whole corpus; the review was pre-screened by a model and the author settled the unclear cases.
+- Nine of the 40 test queries have fewer than 10 relevant recipes in the judged pools (low supply).
+  They were kept, not replaced, because replacing them would bias the set toward easy topics; results
+  are reported for all queries and for those with enough supply.
+- The pools are judged to depth 50 (100 for the low-supply queries); a recipe a variant returns outside
+  them is `unknown`, not wrong.
+
 ## Results
 
 Coming with plan blocks 4–10.

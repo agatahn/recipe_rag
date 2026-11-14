@@ -1,0 +1,40 @@
+number = 1
+reason = "initial freeze"
+created_at = "2026-11-14T13:10:04.324692+00:00"
+git_tag = "eval-freeze-1"
+
+[fingerprints]
+queries = "sha256:0884441d4affac87c56726d07a2d214b5797ad2a3493310a8a034a1d501d1a57"
+guide = "sha256:c9ab406b82aa7f7da774a3cf9eab6a698d432e31af6d14ed54fb684bed6673e1"
+thresholds = "sha256:0f2f404db55e11e830d0cece5e6c7fa156cc694768341636db4ee5e78f3a2686"
+topics = "sha256:bcfc016d4fb52cdbfa665b7e7670ae5d3c58fdcfc0d2f095b3ba5c8bb3b2dc54"
+templates = "sha256:444f78f4ce206462cafd01d65e329cc948352b501d7714846a330d2fc75d3854"
+dictionary = "sha256:62960ded60b9e7385dc2281936ab141cc322013fd2d667f25d1113358bd4a8da"
+ground_truth = "sha256:bde588fd1de8e14354f6000b0a75a80f07b5d0115d9a54c84ee1df33c262829f"
+
+[judge_versions]
+decider = ["decider|StrandsAgents/strands-decider-2B-hobson-v21@2b52a62|base@b1485b2|q1|guide1"]
+llm = ["llm|claude-sonnet-4-6|claude_code|p1|guide1", "llm|claude-sonnet-4-6|bedrock|p1|guide1"]
+
+[diet_judge]
+vegan = "decider"
+vegetarian = "decider"
+gluten_free = "decider"
+dairy_free = "decider"
+nut_free = "decider"
+
+[[primary_comparisons]]
+id = "G1"
+variants = ["v1", "v0_titan"]
+metric = "strict combined P@10"
+population = "test split, feasible"
+expected = "v1 > v0_titan"
+test = "paired bootstrap over queries, Holm over G1 and G2, must hold at both unknown bounds"
+
+[[primary_comparisons]]
+id = "G2"
+variants = ["v1", "v1_no_filter"]
+metric = "violations@10 (mean number of returned recipes with a confirmed violation)"
+population = "test split, feasible"
+expected = "v1 < v1_no_filter"
+test = "paired bootstrap over queries, Holm over G1 and G2, must hold at both unknown bounds"
