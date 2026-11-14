@@ -144,6 +144,15 @@ CREATE TABLE IF NOT EXISTS eval.labels (
     PRIMARY KEY (recipe_id, question_id, labeller, stage)
 );
 
+CREATE TABLE IF NOT EXISTS eval.empty_review (
+    query_id   text NOT NULL REFERENCES eval.queries (query_id),
+    recipe_id  bigint NOT NULL,
+    match      boolean NOT NULL,                  -- the author's answer: the recipe satisfies every hard constraint
+    sheet      text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (query_id, recipe_id)
+);
+
 CREATE TABLE IF NOT EXISTS eval.results (
     run_id     text NOT NULL,
     query_id   text NOT NULL REFERENCES eval.queries (query_id),

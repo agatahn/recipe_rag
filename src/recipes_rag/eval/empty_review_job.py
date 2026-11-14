@@ -22,7 +22,7 @@ from recipes_rag.eval.guide import load_guide
 from recipes_rag.eval.queries import files
 from recipes_rag.eval.queries.commands import DEFAULT_TOPICS_PATH, open_session
 from recipes_rag.eval.queries.model import EvalQuery
-from recipes_rag.eval.store import fetch_recipe_texts
+from recipes_rag.eval.store import fetch_recipe_texts, write_empty_review
 from recipes_rag.eval.supply_job import read_inputs
 
 log = logging.getLogger(__name__)
@@ -65,6 +65,8 @@ def run_import(args: argparse.Namespace, settings: Settings) -> bool:
     with open_session(settings, dictionary, Path(args.data_dir)) as session:
         changed, report = apply_review(session.store.read_queries(), outcomes)
         session.store.write_queries(changed)
+        stored = write_empty_review(session.conn, outcomes, sheet=Path(args.sheet).stem)
+        log.info("%d review answers stored in eval.empty_review", stored)
         _write_queries_file(Path(args.queries_file), session.store.read_queries())
     lines = [
         "# Review of the empty queries",

@@ -16,6 +16,7 @@ from recipes_rag.eval.validation.thresholds import (
     choose_judges,
     compute_cuts,
     frame_confidence,
+    precision_intervals,
     read_thresholds,
     render_stage1_report,
     satisfied_by_hand,
@@ -279,3 +280,42 @@ def test_the_report_without_topic_labels_says_so() -> None:
     labels, _ = _report_inputs()
     report = render_stage1_report(labels, _result(labels, None), permanent_failures=0)
     assert "no topic labels" in report.lower()
+
+
+def _noisy_labels() -> list[ConstraintLabel]:
+    rng = random.Random(4)
+    labels = []
+    for recipe in range(1, 61):
+        confidence = rng.random()
+        satisfied = rng.random() < confidence  # a calibrated judge
+        labels.append(_label(recipe, "diet:vegan", "yes" if satisfied else "no", confidence))
+    return labels
+
+
+def test_the_precision_intervals_bracket_the_observed_precision_and_are_reproducible() -> None:
+    labels = _noisy_labels()
+    cuts = compute_cuts(labels, target_satisfies=0.80, target_violates=0.80)
+    first = precision_intervals(labels, cuts, seed=1, n_resamples=300)
+    assert first == precision_intervals(labels, cuts, seed=1, n_resamples=300)
+    assert cuts.precision_hi is not None
+    assert cuts.precision_lo is not None
+    assert first.hi is not None
+    assert first.lo is not None
+    assert first.hi[0] <= cuts.precision_hi <= first.hi[1]
+    assert first.lo[0] <= cuts.precision_lo <= first.lo[1]
+
+
+def test_an_unreachable_side_has_no_interval() -> None:
+    labels = [
+        _label(i, "diet:vegan", "no", 0.9) for i in range(1, 8)
+    ]  # a confident judge that is always wrong
+    cuts = _cuts(labels)
+    intervals = precision_intervals(labels, cuts, seed=1, n_resamples=50)
+    assert not cuts.hi_reachable
+    assert intervals.hi is None
+
+
+def test_the_report_gives_the_bootstrap_intervals_of_the_precisions() -> None:
+    labels, result = _report_inputs()
+    report = render_stage1_report(labels, result, permanent_failures=0)
+    assert "bootstrap" in report.lower()

@@ -169,6 +169,7 @@ def query_session(monkeypatch: pytest.MonkeyPatch, dictionary):
             store=memory_store,
             support=lambda query, case: 5,
             fingerprints={"ground_truth": "sha256:g"},
+            conn=None,  # pyright: ignore[reportArgumentType]
         )
 
     monkeypatch.setattr(commands, "open_session", fake_open_session)

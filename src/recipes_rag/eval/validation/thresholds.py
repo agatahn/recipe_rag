@@ -8,6 +8,7 @@ for an excluded entry is negated first (FR-025). `cannot_tell` labels and missin
 
 from __future__ import annotations
 
+import math
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -17,7 +18,12 @@ from typing import Any
 from recipes_rag.dictionary import Diet
 from recipes_rag.eval.states import Thresholds
 from recipes_rag.eval.toml_io import dump_toml
-from recipes_rag.eval.validation.stats import weighted_accuracy, wilson
+from recipes_rag.eval.validation.stats import (
+    cluster_bootstrap,
+    percentile_interval,
+    weighted_accuracy,
+    wilson,
+)
 
 EPSILON = 1e-12  # confidences are stored as float32, so distinct values differ by far more
 ROUND_DIGITS = 9  # absorbs the float noise that negating a confidence (1 - p) introduces
@@ -148,6 +154,54 @@ def compute_cuts(
         n_hi=n_hi,
         n_lo=n_lo,
         n_used=len(points),
+    )
+
+
+@dataclass(frozen=True)
+class PrecisionIntervals:
+    """Bootstrap intervals of the precision of `satisfies` at `t_hi` and of `violates` at `t_lo` (FR-034)."""
+
+    hi: tuple[float, float] | None
+    lo: tuple[float, float] | None
+
+
+def precision_intervals(
+    labels: Sequence[ConstraintLabel], cuts: Cuts, *, seed: int = 0, n_resamples: int = 1000
+) -> PrecisionIntervals:
+    """95% percentile intervals over resamples of whole recipes, the cuts held fixed.
+
+    A side whose target is unreachable has no interval. A resample with nothing at or beyond a cut is
+    skipped for that side.
+    """
+    by_recipe: dict[int, list[tuple[float, bool]]] = {}
+    for label in labels:
+        satisfied = satisfied_by_hand(label.question_id, label.hand)
+        if satisfied is not None and label.confidence is not None:
+            point = (frame_confidence(label.question_id, label.confidence), satisfied)
+            by_recipe.setdefault(label.recipe_id, []).append(point)
+    clusters = list(by_recipe.values())
+    if not clusters:
+        return PrecisionIntervals(None, None)
+
+    def hi_precision(points: list[tuple[float, bool]]) -> float:
+        chosen = [s for p, s in points if p >= cuts.t_hi - EPSILON]
+        return sum(chosen) / len(chosen) if chosen else math.nan
+
+    def lo_precision(points: list[tuple[float, bool]]) -> float:
+        chosen = [s for p, s in points if p <= cuts.t_lo + EPSILON]
+        return (len(chosen) - sum(chosen)) / len(chosen) if chosen else math.nan
+
+    def interval(statistic) -> tuple[float, float] | None:
+        values = [
+            v
+            for v in cluster_bootstrap(clusters, statistic, n_resamples=n_resamples, seed=seed)
+            if not math.isnan(v)
+        ]
+        return percentile_interval(values) if values else None
+
+    return PrecisionIntervals(
+        hi=interval(hi_precision) if cuts.hi_reachable else None,
+        lo=interval(lo_precision) if cuts.lo_reachable else None,
     )
 
 
@@ -284,6 +338,13 @@ def render_stage1_report(
     lo = f"{cuts.t_lo:.3f}" if cuts.lo_reachable else "unreachable (nothing is `violates`)"
     lines += [f"- t_hi = {hi} (precision {_fmt(cuts.precision_hi)}, n = {cuts.n_hi})"]
     lines += [f"- t_lo = {lo} (precision {_fmt(cuts.precision_lo)}, n = {cuts.n_lo})"]
+    intervals = precision_intervals(labels, cuts)
+    for name, value in (("satisfies at t_hi", intervals.hi), ("violates at t_lo", intervals.lo)):
+        if value is not None:
+            lines.append(
+                f"- 95% bootstrap interval of the precision of `{name}` (resampling recipes): "
+                f"{value[0]:.3f} to {value[1]:.3f}"
+            )
     if cuts.overlap:
         lines.append("- the bands overlapped; t_lo was clamped to t_hi")
     lines.append(

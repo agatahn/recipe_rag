@@ -224,6 +224,23 @@ def write_queries(conn: Connection, queries: Sequence[EvalQuery]) -> int:
     return len(queries)
 
 
+def write_empty_review(conn: Connection, outcomes: Mapping[str, Mapping[int, bool]], *, sheet: str) -> int:
+    """Store the empty-review answer of each (query, recipe); a later answer replaces an earlier one."""
+    rows = [
+        (q, r, match, sheet)
+        for q, answers in sorted(outcomes.items())
+        for r, match in sorted(answers.items())
+    ]
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO eval.empty_review (query_id, recipe_id, match, sheet) VALUES (%s, %s, %s, %s)"
+            " ON CONFLICT (query_id, recipe_id) DO UPDATE SET match = EXCLUDED.match, sheet = EXCLUDED.sheet,"
+            " created_at = now()",
+            rows,
+        )
+    return len(rows)
+
+
 def read_queries(conn: Connection) -> list[EvalQuery]:
     rows = conn.execute(
         "SELECT query_id, text, kind, split, topic_kind, constraints, candidate_count, template_id, status,"

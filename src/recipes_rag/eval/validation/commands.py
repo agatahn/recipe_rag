@@ -348,7 +348,10 @@ def run_thresholds(args: argparse.Namespace, settings: Settings) -> bool:
         labels_fingerprint=labels_fingerprint(stored),
         computed_at=datetime.now(UTC).isoformat(),
     )
-    write_thresholds(Path(args.thresholds), result)
+    if args.report_only:
+        log.info("--report-only: %s left untouched", args.thresholds)
+    else:
+        write_thresholds(Path(args.thresholds), result)
     report = Path(args.data_dir) / "eval" / "reports" / "stage1.md"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(
@@ -410,4 +413,9 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "thresholds", help="compute the thresholds, the diet judges and the report"
     )
     thresholds.add_argument("--sheet", default=None, help=sheet_help)
+    thresholds.add_argument(
+        "--report-only",
+        action="store_true",
+        help="rewrite the stage-1 report without touching thresholds.toml (it is frozen)",
+    )
     thresholds.set_defaults(run=run_thresholds)

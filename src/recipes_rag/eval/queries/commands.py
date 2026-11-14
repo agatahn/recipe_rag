@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from psycopg import Connection
+
 from recipes_rag.config import Settings
 from recipes_rag.core.topics import DEFAULT_TOPICS_PATH, load_topics
 from recipes_rag.db import apply_schema, connect
@@ -60,6 +62,7 @@ class QuerySession:
     store: QueryStore
     support: SupportFunction
     fingerprints: Mapping[str, str]
+    conn: Connection
 
 
 @contextmanager
@@ -75,6 +78,7 @@ def open_session(settings: Settings, dictionary: Dictionary, data_dir: Path) -> 
             store=PostgresEvalStore(conn),
             support=HardCaseSupport(conn, dictionary, data_dir / "stats" / NOTES_NAME),
             fingerprints={"ground_truth": ground_truth_fingerprint(conn)},
+            conn=conn,
         )
 
 

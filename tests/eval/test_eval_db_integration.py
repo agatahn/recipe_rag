@@ -1804,3 +1804,31 @@ def test_a_replacement_that_breaks_the_coverage_is_rejected_and_stores_nothing(
     statuses = {r[0] for r in eval_conn.execute("SELECT status FROM eval.queries").fetchall()}
     assert statuses == {"active"}
     assert eval_conn.execute("SELECT count(*) FROM eval.queries").fetchone() == (12,)
+
+
+def test_the_empty_review_outcome_is_stored_per_recipe_and_is_idempotent(
+    eval_conn: psycopg.Connection, dictionary: Dictionary, tmp_path
+) -> None:
+    from query_fixtures import complete_dev_proposals
+
+    from recipes_rag.eval.queries.index import MemoryIndex
+
+    records = _seed_ground_truth(eval_conn)
+    imported = _import(
+        eval_conn,
+        dictionary,
+        _sheet_with(tmp_path, complete_dev_proposals(MemoryIndex(records, dictionary))),
+        tmp_path / "q.json",
+    ).imported
+    query_id = next(q.query_id for q in imported if q.kind == "empty")
+    outcomes = {query_id: {1: False, 2: True}}
+    assert store.write_empty_review(eval_conn, outcomes, sheet="empty_review_dev") == 2
+    assert (
+        store.write_empty_review(eval_conn, {query_id: {1: False, 2: False}}, sheet="empty_review_dev") == 2
+    )
+    eval_conn.commit()
+    rows = eval_conn.execute(
+        "SELECT recipe_id, match, sheet FROM eval.empty_review WHERE query_id = %s ORDER BY recipe_id",
+        (query_id,),
+    ).fetchall()
+    assert rows == [(1, False, "empty_review_dev"), (2, False, "empty_review_dev")]  # the later answer wins
