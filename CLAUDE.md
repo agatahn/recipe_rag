@@ -27,6 +27,16 @@ uv run measure-directions                 # block 2: diet-violating ingredients 
 docker compose up -d                      # block 3: local PostgreSQL 16 + pgvector on 127.0.0.1:5432
 uv run load-index                         # block 3: schema + idempotent load of sample and tags
 uv run embed-recipes --model bge|qwen|titan [--limit N | --benchmark [N]]   # block 3: resumable embeddings
+uv sync --extra local --extra judge       # block 4: adds the Strands Decider judge (CUDA GPU, about 6 GB)
+uv run recipes-eval ground-truth          # block 4: eval.ground_truth from NER + dictionary, crosscheck report
+uv run recipes-eval queries propose|import|load   # block 4: candidate queries -> review sheet -> queries.json
+uv run recipes-eval reference build       # block 4: unfiltered pools, rejected sample, empty-query control sets
+uv run recipes-eval judge check|run --judge decider|llm [--depth N --skip-violators --query ID]   # judgments, cached per pair
+uv run recipes-eval validate rephrasing|sample|import|judge-labels|thresholds   # stage-1 validation of the judges
+uv run recipes-eval supply                # supply D per feasible query, flags D < 10 (replacements only with --propose-replacements)
+uv run recipes-eval empty-review export|import SHEET   # manual review of the empty queries
+uv run recipes-eval freeze --reason TEXT | --check     # freeze the test set (then commit and tag eval-freeze-N)
+uv run recipes-eval report                # data/eval/reports/set.md
 ```
 
 Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here and skips `.specify/` (Spec Kit's own scripts).
@@ -38,15 +48,16 @@ Kaggle credentials, `AWS_PROFILE` and `RECIPES_RAG_*` overrides go in `.env` (se
 - `src/recipes_rag/data/`: download, stratified sampling, stats; entry point `prepare.py`
 - `src/recipes_rag/dictionary/`: the ingredient dictionary (`data/ingredients.toml`, the only place for diet rules), loader, matcher, tagging, directions measurement; entry points `tag.py`, `measure_directions.py`
 - `src/recipes_rag/config.py`: pydantic-settings `Settings` / `get_settings()`; `db.py`: `connect`, `apply_schema`, `connect_pool` (registers pgvector)
-- `src/recipes_rag/core/`: logic shared by variants and the MCP server: `contradictions.py` (`find_conflicts`), `embeddings/` (model registry with fixed prefixes, `build_text`, local and Titan encoders)
+- `src/recipes_rag/core/`: logic shared by variants and the MCP server: `contradictions.py` (`find_conflicts`), `embeddings/` (model registry with fixed prefixes, `build_text`, local and Titan encoders), `llm_calls.py` (cost and latency records), `topics.py` with `data/topics.toml` (the query topic list)
 - `src/recipes_rag/index/`: loader, vector store, resumable embedding job, run records; entry points `load_index.py`, `embed.py`
 - `sql/schema.sql`: idempotent schema; `docker-compose.yml`: the pinned database image (tests read it from there)
+- `src/recipes_rag/eval/`: block 4, evaluation only (never imported by `dictionary/ core/ index/ data/`): ground truth, queries, pools, judges (`judges/`: Decider, Claude Code and Bedrock backends, cache, runner), stage-1 validation (`validation/`), supply, empty review, freeze and report; version-controlled inputs in `eval/data/` (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`, `templates.toml`); entry point `recipes-eval` (`cli.py`)
 - `tests/` mirrors `src/recipes_rag/`
-- `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/` (incl. `embedding_runs.jsonl`, `embeddings.md`), `labels/` (hand-labelled direction roles, local only)
+- `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/` (incl. `embedding_runs.jsonl`, `embeddings.md`), `labels/` (hand-labelled direction roles, local only), `eval/` (review `sheets/` and `reports/` of block 4, local only)
 - `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block
 - `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills
 
-Planned packages (see plan, section 9): `variants/`, `eval/`, `mcp_server.py`; `core/` grows with the pipeline.
+Planned packages (see plan, section 9): `variants/`, `mcp_server.py`; `core/` grows with the pipeline.
 
 ## Constitution
 
