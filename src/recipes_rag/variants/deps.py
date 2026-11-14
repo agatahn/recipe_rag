@@ -15,9 +15,13 @@ from recipes_rag.core.embeddings.local import local_encoder
 from recipes_rag.core.embeddings.models import MODELS, TITAN
 from recipes_rag.core.embeddings.titan import titan_encoder
 from recipes_rag.core.llm_calls import ModelCall, record_call
+from recipes_rag.core.parser import BedrockQueryParser
 from recipes_rag.core.pipeline import PipelineDeps, QueryEncoder
+from recipes_rag.core.rerank import CohereSageMakerReranker
 from recipes_rag.core.search import PostgresSearch
+from recipes_rag.core.topics import load_topics
 from recipes_rag.db import connect_pool
+from recipes_rag.dictionary import load_dictionary
 from recipes_rag.variants.registry import VariantSpec
 
 if TYPE_CHECKING:
@@ -61,10 +65,18 @@ class PoolRecorder:
             record_call(conn, call)
 
 
-def build_deps(settings: Settings, specs: Sequence[VariantSpec]) -> PipelineDeps:
-    """Dependencies for the given variants. V1 pieces (parser, reranker) join with the V1 tasks."""
+def build_deps(
+    settings: Settings, specs: Sequence[VariantSpec], *, reranker_endpoint: str | None = None
+) -> PipelineDeps:
+    """Dependencies for the given variants; the V1 pieces are built only when a spec needs them.
+
+    A reranked variant without `reranker_endpoint` gets no reranker, and `run_query` then raises
+    `RerankerUnavailableError`, so such a variant is refused rather than run unreranked.
+    """
     pool = connect_pool(settings, max_size=max(4, settings.dev_concurrency))
     recorder = PoolRecorder(pool)
+    v1 = any(spec.family == "v1" for spec in specs)
+    topics = load_topics() if v1 else ()
     return PipelineDeps(
         search=PostgresSearch(pool),
         encoders=LazyEncoders(settings, [spec.embedding.key for spec in specs]),
@@ -72,4 +84,12 @@ def build_deps(settings: Settings, specs: Sequence[VariantSpec]) -> PipelineDeps
         recorder=recorder,
         settings=settings,
         closers=(pool.close,),
+        dictionary=load_dictionary() if v1 else None,
+        parser=BedrockQueryParser(settings, topics, recorder=recorder)
+        if any(spec.parse for spec in specs)
+        else None,
+        reranker=CohereSageMakerReranker(settings, reranker_endpoint, recorder=recorder)
+        if reranker_endpoint and any(spec.rerank for spec in specs)
+        else None,
+        topics={t.name: t for t in topics} if v1 else None,
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 import numpy as np
 import pytest
@@ -37,6 +38,9 @@ class FakeSearch:
     def vector_top(self, model: EmbeddingModel, qvec: np.ndarray, k: int) -> list[SearchHit]:
         self.calls.append((model.key, k))
         return [SearchHit(i, rank, None, 1.0 - rank / 100) for rank, i in enumerate(self.ids[:k], 1)]
+
+    def hybrid_search(self, **kwargs: Any) -> list[SearchHit]:
+        raise NotImplementedError
 
     def fetch_texts(self, ids: Sequence[int]) -> dict[int, RecipeDoc]:
         return {i: RecipeDoc(i, f"R{i}", ("x",), ("y",), "t") for i in ids}
@@ -135,9 +139,3 @@ def test_a_failed_answer_is_an_error_trace_not_an_output() -> None:
     assert result.output is None
     assert result.trace.error is not None
     assert "boom" in result.trace.error
-
-
-def test_a_v1_variant_is_not_run_by_the_v0_path() -> None:
-    deps, _, _, _ = deps_for(TITAN, 3, FakeSearch(IDS))
-    with pytest.raises(NotImplementedError):
-        run_query(VARIANTS["v1"], "soup", deps, run_id="r", query_id="q")

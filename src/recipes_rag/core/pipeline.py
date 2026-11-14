@@ -20,12 +20,18 @@ import numpy as np
 from pydantic import BaseModel, Field, field_validator
 
 from recipes_rag.config import Settings
-from recipes_rag.core.answer import Answerer
+from recipes_rag.core.answer import Answerer, refusal_text
+from recipes_rag.core.contradictions import find_conflicts
 from recipes_rag.core.embeddings.models import EmbeddingModel
 from recipes_rag.core.embeddings.titan import cost_usd as titan_cost_usd
 from recipes_rag.core.llm_calls import CallRecorder, ModelCall
-from recipes_rag.core.search import SearchBackend
-from recipes_rag.errors import ModelCallError
+from recipes_rag.core.parser import ParsedQuery, QueryParser
+from recipes_rag.core.query_text import hard_constraints, ranking_inputs, sanitize_keywords
+from recipes_rag.core.rerank import Reranker
+from recipes_rag.core.search import RecipeDoc, SearchBackend
+from recipes_rag.core.topics import Topic
+from recipes_rag.dictionary import Dictionary
+from recipes_rag.errors import ModelCallError, ParserError, RerankerError, RerankerUnavailableError
 
 if TYPE_CHECKING:  # the pipeline reads a spec's switches; it does not depend on the registry module
     from recipes_rag.variants.registry import VariantSpec
@@ -129,6 +135,11 @@ class PipelineDeps:
     recorder: CallRecorder
     settings: Settings
     closers: tuple[Callable[[], None], ...] = ()
+    # V1 only
+    dictionary: Dictionary | None = None
+    parser: QueryParser | None = None
+    reranker: Reranker | None = None
+    topics: Mapping[str, Topic] | None = None
 
     def close(self) -> None:
         for closer in self.closers:
@@ -164,12 +175,23 @@ def _record_embed(
 
 
 def run_query(
-    spec: VariantSpec, query: str, deps: PipelineDeps, *, run_id: str, query_id: str
+    spec: VariantSpec,
+    query: str,
+    deps: PipelineDeps,
+    *,
+    run_id: str,
+    query_id: str,
+    constraints_override: ParsedQuery | None = None,
 ) -> PipelineResult:
-    """One query through one variant. A query that fails after retries returns an error trace."""
-    if spec.family != "v0":
-        raise NotImplementedError(f"{spec.name}: the V1 pipeline is not built yet")
-    return _run_v0(spec, query, deps, run_id=run_id, query_id=query_id)
+    """One query through one variant. A query that fails after retries returns an error trace.
+
+    `constraints_override` is the ideal parse for `v1_oracle`, and only for it.
+    """
+    if (constraints_override is not None) != spec.needs_override:
+        raise ValueError(f"{spec.name}: constraints_override is required exactly for the oracle variant")
+    if spec.family == "v0":
+        return _run_v0(spec, query, deps, run_id=run_id, query_id=query_id)
+    return _run_v1(spec, query, deps, constraints_override, run_id=run_id, query_id=query_id)
 
 
 def _run_v0(
@@ -181,10 +203,7 @@ def _run_v0(
     retried = 0
     candidates: tuple[Mapping[str, Any], ...] = ()
     try:
-        step = time.perf_counter()
-        vector, tokens = deps.encoders[spec.embedding.key].encode_query_with_tokens(query)
-        timings["embed"] = _ms(step)
-        _record_embed(deps, spec, run_id, query_id, tokens, timings["embed"])
+        vector = _embed(deps, spec, query, run_id, query_id, timings)
 
         step = time.perf_counter()
         hits = deps.search.vector_top(spec.embedding, vector, deps.settings.final_k)
@@ -210,3 +229,143 @@ def _run_v0(
     timings["total"] = _ms(started)
     trace = Trace(variant=spec.name, candidates=candidates, timings_ms=timings, retried_calls=retried)
     return PipelineResult(output=VariantOutput(recipe_ids=ids, answer=text, status="ok"), trace=trace)
+
+
+def _embed(
+    deps: PipelineDeps,
+    spec: VariantSpec,
+    text: str,
+    run_id: str,
+    query_id: str,
+    timings: dict[str, int],
+) -> np.ndarray:
+    started = time.perf_counter()
+    vector, tokens = deps.encoders[spec.embedding.key].encode_query_with_tokens(text)
+    timings["embed"] = _ms(started)
+    _record_embed(deps, spec, run_id, query_id, tokens, timings["embed"])
+    return vector
+
+
+def _candidate(hit: Any) -> dict[str, Any]:
+    return {
+        "recipe_id": hit.recipe_id,
+        "vec_rank": hit.vec_rank,
+        "fts_rank": hit.fts_rank,
+        "score": hit.score,
+    }
+
+
+def _refusal(
+    trace: dict[str, Any], kind: Literal["contradiction", "empty_filter"], text: str, started: float
+) -> PipelineResult:
+    trace["timings_ms"]["total"] = _ms(started)
+    return PipelineResult(
+        output=VariantOutput(recipe_ids=[], answer=text, status="refused"),
+        trace=Trace(refusal=kind, **trace),
+    )
+
+
+def _run_v1(
+    spec: VariantSpec,
+    query: str,
+    deps: PipelineDeps,
+    override: ParsedQuery | None,
+    *,
+    run_id: str,
+    query_id: str,
+) -> PipelineResult:
+    """V1 and its controls: parse, map, check, strip, filter, fuse, rerank, answer (one code path)."""
+    if deps.dictionary is None or deps.topics is None:
+        raise ValueError("V1 needs the dictionary and the topic list in PipelineDeps")
+    started = time.perf_counter()
+    trace: dict[str, Any] = {"variant": spec.name, "timings_ms": {}}
+    timings: dict[str, int] = trace["timings_ms"]
+    retried = 0
+    try:
+        step = time.perf_counter()
+        if override is not None:
+            parsed = override
+        else:
+            if deps.parser is None:
+                raise ValueError(f"{spec.name} needs a parser in PipelineDeps")
+            parsed = deps.parser.parse(query, run_id=run_id, query_id=query_id, variant=spec.name)
+        timings["parse"] = _ms(step)
+        trace["parse"] = parsed.model_dump(mode="json")
+
+        constraints, mappings = hard_constraints(parsed, deps.dictionary)
+        trace["mapping"] = {
+            kind: {"entries": sorted(m.entries), "unmapped": list(m.unmapped)} for kind, m in mappings.items()
+        }
+        conflicts = find_conflicts(constraints, deps.dictionary)
+        trace["conflicts"] = tuple(c.explanation for c in conflicts)
+        if conflicts:
+            return _refusal(trace, "contradiction", refusal_text(conflicts, constraints), started)
+
+        inputs = ranking_inputs(parsed, constraints.exclude, deps.dictionary, query=query, topics=deps.topics)
+        keywords_query = sanitize_keywords(inputs.keywords)
+        trace["ranking_inputs"] = {
+            "search_text": inputs.search_text,
+            "keywords": list(inputs.keywords),
+            "keywords_query": keywords_query,
+            "removed": list(inputs.removed),
+        }
+
+        vector = _embed(deps, spec, inputs.search_text, run_id, query_id, timings)
+        settings = deps.settings
+        step = time.perf_counter()
+        hits = deps.search.hybrid_search(
+            model=spec.embedding,
+            qvec=vector,
+            keywords_query=keywords_query,
+            constraints=constraints if spec.filter else None,
+            use_fts=spec.fts,
+            depth=settings.channel_depth,
+            rrf_k=settings.rrf_k,
+            fused=settings.fused_depth,
+        )
+        timings["search"] = _ms(step)
+        trace["candidates"] = tuple(_candidate(h) for h in hits)
+        if not hits:
+            if spec.filter and (constraints.diets or constraints.exclude or constraints.require):
+                return _refusal(trace, "empty_filter", refusal_text(None, constraints), started)
+            timings["total"] = _ms(started)
+            output = VariantOutput(
+                recipe_ids=[], answer="No recipes were found for this request.", status="ok"
+            )
+            return PipelineResult(output=output, trace=Trace(**trace))
+
+        fused_ids = [h.recipe_id for h in hits]
+        docs: dict[int, RecipeDoc] = deps.search.fetch_texts(fused_ids)
+        if spec.rerank:
+            if deps.reranker is None:
+                raise RerankerUnavailableError(f"{spec.name} needs a reranker, none is available")
+            step = time.perf_counter()
+            ranked = deps.reranker.rerank(
+                inputs.search_text,
+                [(i, docs[i].text) for i in fused_ids],
+                settings.final_k,
+                run_id=run_id,
+                query_id=query_id,
+                variant=spec.name,
+            )
+            timings["rerank"] = _ms(step)
+            trace["rerank"] = tuple({"recipe_id": r.recipe_id, "score": r.score} for r in ranked)
+            final_ids = [r.recipe_id for r in ranked]
+        else:
+            final_ids = fused_ids[: settings.final_k]
+
+        step = time.perf_counter()
+        answer = deps.answerer.answer(
+            query, [docs[i] for i in final_ids], run_id=run_id, query_id=query_id, variant=spec.name
+        )
+        timings["answer"] = _ms(step)
+        retried = answer.retries
+    except RerankerUnavailableError:
+        raise
+    except (ModelCallError, ParserError, RerankerError) as exc:
+        log.warning("%s failed for %s: %s", spec.name, query_id, exc)
+        timings["total"] = _ms(started)
+        return PipelineResult(output=None, trace=Trace(error=str(exc), **trace))
+    timings["total"] = _ms(started)
+    output = VariantOutput(recipe_ids=final_ids, answer=answer.text, status="ok")
+    return PipelineResult(output=output, trace=Trace(retried_calls=retried, **trace))

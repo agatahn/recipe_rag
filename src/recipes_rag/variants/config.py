@@ -17,7 +17,7 @@ from recipes_rag.core.embeddings.local import cached_revision
 from recipes_rag.core.embeddings.models import BGE, QWEN, TITAN
 from recipes_rag.core.prompts import load_prompt
 
-PROMPT_NAMES = ("answer",)  # the parser prompt joins this list with the V1 parser
+PROMPT_NAMES = ("answer", "parser")
 
 
 @dataclass(frozen=True)

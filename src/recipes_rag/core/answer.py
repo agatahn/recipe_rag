@@ -16,12 +16,18 @@ from tenacity.wait import wait_base
 
 from recipes_rag.config import Settings
 from recipes_rag.core.bedrock import call_with_retries, llm_cost_usd, make_client
+from recipes_rag.core.contradictions import Conflict, Constraints
 from recipes_rag.core.llm_calls import CallRecorder, ModelCall
 from recipes_rag.core.prompts import load_prompt
 from recipes_rag.core.search import RecipeDoc
 from recipes_rag.errors import ModelCallError
 
 READ_TIMEOUT_S = 60
+
+CONFLICT_TEXT = "These requirements contradict each other, so no recipe can satisfy them: {reasons}."
+EMPTY_FILTER_TEXT = (
+    "No recipe in the collection matches all of these requirements: {requirements}. Try relaxing one of them."
+)
 
 
 @dataclass(frozen=True)
@@ -129,3 +135,21 @@ class BedrockAnswerer:
             )
         )
         return latency_ms
+
+
+def refusal_text(conflicts: Sequence[Conflict] | None, constraints: Constraints | None) -> str:
+    """A templated explanation of a refusal; it makes no model call (constitution II).
+
+    With conflicts it names them; without, it describes the constraints that admitted no recipe.
+    """
+    if conflicts:
+        return CONFLICT_TEXT.format(reasons="; ".join(c.explanation for c in conflicts))
+    parts: list[str] = []
+    if constraints is not None:
+        if constraints.diets:
+            parts.append("diet " + ", ".join(sorted(d.replace("_", " ") for d in constraints.diets)))
+        if constraints.require:
+            parts.append("with " + ", ".join(sorted(constraints.require)))
+        if constraints.exclude:
+            parts.append("without " + ", ".join(sorted(constraints.exclude)))
+    return EMPTY_FILTER_TEXT.format(requirements="; ".join(parts) or "the request")

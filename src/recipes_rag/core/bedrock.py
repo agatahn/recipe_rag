@@ -56,6 +56,7 @@ RETRYABLE_CODES = frozenset(
         "ModelNotReadyException",
         "InternalServerException",
         "InternalFailure",
+        "ServiceUnavailable",  # SageMaker runtime
     }
 )
 # the account cannot use the model yet: no agreement, or the Anthropic use-case form is missing

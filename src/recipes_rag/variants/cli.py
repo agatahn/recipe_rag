@@ -9,18 +9,18 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 
-from recipes_rag.config import Settings, get_settings
+from recipes_rag.config import get_settings
 from recipes_rag.core.pipeline import PipelineDeps, run_query
 from recipes_rag.errors import RecipesRagError
 from recipes_rag.variants.deps import build_deps
-from recipes_rag.variants.registry import VARIANTS, VariantSpec
+from recipes_rag.variants.registry import VARIANTS
 
 log = logging.getLogger(__name__)
 
 EXIT_QUERY_FAILED = 1
 EXIT_ERROR = 2
 
-type DepsBuilder = Callable[[Settings, Sequence[VariantSpec]], PipelineDeps]
+type DepsBuilder = Callable[..., PipelineDeps]
 
 
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -30,6 +30,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("query", help="the request in plain English")
     parser.add_argument("--variant", default="v1", help=f"one of: {', '.join(VARIANTS)} (default v1)")
     parser.add_argument("--json", action="store_true", help="print the output contract and the trace")
+    parser.add_argument(
+        "--reranker-endpoint",
+        help="name of a running reranker endpoint (needed for v1 and the controls that rerank)",
+    )
     args = parser.parse_args(argv)
     if args.variant not in VARIANTS:
         parser.error(f"unknown variant {args.variant!r}; choose one of: {', '.join(VARIANTS)}")
@@ -47,7 +51,7 @@ def main(argv: Sequence[str] | None = None, *, build: DepsBuilder = build_deps) 
     spec = VARIANTS[args.variant]
     try:
         settings = get_settings()
-        deps = build(settings, [spec])
+        deps = build(settings, [spec], reranker_endpoint=args.reranker_endpoint)
         try:
             run_id = f"adhoc-{time.strftime('%Y%m%d-%H%M%S')}"
             result = run_query(spec, args.query, deps, run_id=run_id, query_id="adhoc")

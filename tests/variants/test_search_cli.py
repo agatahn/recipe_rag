@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import pytest
@@ -19,6 +20,9 @@ from recipes_rag.variants.cli import main
 class Search:
     def vector_top(self, model: EmbeddingModel, qvec: np.ndarray, k: int) -> list[SearchHit]:
         return [SearchHit(i, i, None, 0.9) for i in (5, 6, 7)][:k]
+
+    def hybrid_search(self, **kwargs: Any) -> list[SearchHit]:
+        raise NotImplementedError
 
     def fetch_texts(self, ids: Sequence[int]) -> dict[int, RecipeDoc]:
         return {i: RecipeDoc(i, f"Title {i}", ("a",), ("b",), "t") for i in ids}

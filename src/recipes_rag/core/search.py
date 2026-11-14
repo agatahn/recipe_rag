@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 from psycopg import Connection, sql
 
+from recipes_rag.core.contradictions import Constraints
 from recipes_rag.core.embeddings.models import MODELS, EmbeddingModel
 
 if TYPE_CHECKING:
@@ -43,6 +44,8 @@ class SearchBackend(Protocol):
 
     def vector_top(self, model: EmbeddingModel, qvec: np.ndarray, k: int) -> list[SearchHit]: ...
 
+    def hybrid_search(self, **kwargs: Any) -> list[SearchHit]: ...
+
     def fetch_texts(self, ids: Sequence[int]) -> dict[int, RecipeDoc]: ...
 
 
@@ -66,6 +69,95 @@ def vector_top(conn: Connection, model: EmbeddingModel, qvec: np.ndarray, k: int
     ]
 
 
+def _filter_clauses(constraints: Constraints | None) -> list[sql.SQL]:
+    """The hard constraints as WHERE conditions on the system tags (constitution III)."""
+    if constraints is None:
+        return []
+    clauses: list[sql.SQL] = []
+    if constraints.diets:
+        clauses.append(sql.SQL("diets @> %(diets)s::text[]"))
+    if constraints.exclude:
+        clauses.append(sql.SQL("NOT (all_terms && %(exclude)s::text[])"))
+    if constraints.require:
+        clauses.append(sql.SQL("ingredient_terms @> %(require)s::text[]"))
+    return clauses
+
+
+def hybrid_sql(model: EmbeddingModel, *, constraints: Constraints | None, use_fts: bool) -> sql.Composed:
+    """One statement: the filter first, then both channels over the filtered set, fused by RRF.
+
+    The vector channel is an exact scan of the filtered set, so the result is deterministic. The
+    full-text channel is left out when `use_fts` is false (the caller passes no keywords then).
+    """
+    if MODELS.get(model.key) != model:
+        raise ValueError(f"unknown embedding model {model.key!r}")
+    column = sql.Identifier(model.column)
+    clauses = _filter_clauses(constraints)
+    where = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(clauses) if clauses else sql.SQL("")
+    parts: list[sql.Composable] = [
+        sql.SQL("filtered AS (SELECT id FROM recipes{where})").format(where=where),
+        sql.SQL(
+            "vec AS (SELECT r.id, row_number() OVER (ORDER BY r.{col} <=> %(qvec)s, r.id) AS rnk"
+            " FROM recipes r JOIN filtered f ON f.id = r.id"
+            " ORDER BY r.{col} <=> %(qvec)s, r.id LIMIT %(depth)s)"
+        ).format(col=column),
+    ]
+    union = [sql.SQL("SELECT id, rnk, 'v' AS channel FROM vec")]
+    if use_fts:
+        parts.append(
+            sql.SQL(
+                "txt AS (SELECT r.id, row_number() OVER"
+                " (ORDER BY ts_rank_cd(r.fts, q.query) DESC, r.id) AS rnk"
+                " FROM recipes r JOIN filtered f ON f.id = r.id,"
+                " websearch_to_tsquery('english', %(keywords)s) AS q(query)"
+                " WHERE r.fts @@ q.query"
+                " ORDER BY ts_rank_cd(r.fts, q.query) DESC, r.id LIMIT %(depth)s)"
+            )
+        )
+        union.append(sql.SQL("SELECT id, rnk, 't' AS channel FROM txt"))
+    return sql.SQL(
+        "WITH {ctes}, ranked AS ({union})"
+        " SELECT id, sum(1.0 / (%(rrf_k)s + rnk))::float8 AS score,"
+        " min(rnk) FILTER (WHERE channel = 'v') AS vec_rank,"
+        " min(rnk) FILTER (WHERE channel = 't') AS fts_rank"
+        " FROM ranked GROUP BY id ORDER BY score DESC, id LIMIT %(fused)s"
+    ).format(ctes=sql.SQL(", ").join(parts), union=sql.SQL(" UNION ALL ").join(union))
+
+
+def hybrid_search(
+    conn: Connection,
+    *,
+    model: EmbeddingModel,
+    qvec: np.ndarray,
+    keywords_query: str,
+    constraints: Constraints | None,
+    use_fts: bool,
+    depth: int,
+    rrf_k: int,
+    fused: int,
+) -> list[SearchHit]:
+    """Filtered vector + full-text search fused with RRF; an empty list means nothing passed."""
+    use_text = use_fts and bool(keywords_query.strip())
+    query = hybrid_sql(model, constraints=constraints, use_fts=use_text)
+    params: dict[str, Any] = {"qvec": qvec, "depth": depth, "rrf_k": rrf_k, "fused": fused}
+    if use_text:
+        params["keywords"] = keywords_query
+    if constraints is not None:
+        params["diets"] = sorted(str(d) for d in constraints.diets)
+        params["exclude"] = sorted(constraints.exclude)
+        params["require"] = sorted(constraints.require)
+    rows = conn.execute(query, params).fetchall()
+    return [
+        SearchHit(
+            recipe_id=int(r[0]),
+            vec_rank=None if r[2] is None else int(r[2]),
+            fts_rank=None if r[3] is None else int(r[3]),
+            score=float(r[1]),
+        )
+        for r in rows
+    ]
+
+
 FETCH_TEXTS = sql.SQL("SELECT id, title, ingredients, directions, text FROM recipes WHERE id = ANY(%s)")
 
 
@@ -83,6 +175,10 @@ class PostgresSearch:
     def vector_top(self, model: EmbeddingModel, qvec: np.ndarray, k: int) -> list[SearchHit]:
         with self.pool.connection() as conn:
             return vector_top(conn, model, qvec, k)
+
+    def hybrid_search(self, **kwargs: Any) -> list[SearchHit]:
+        with self.pool.connection() as conn:
+            return hybrid_search(conn, **kwargs)
 
     def fetch_texts(self, ids: Sequence[int]) -> dict[int, RecipeDoc]:
         with self.pool.connection() as conn:
