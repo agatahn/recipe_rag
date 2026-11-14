@@ -43,7 +43,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _register_builtin_commands() -> None:
-    from recipes_rag.eval import ground_truth_job, reference_job
+    from recipes_rag.eval import (
+        empty_review_job,
+        freeze_job,
+        ground_truth_job,
+        reference_job,
+        report_job,
+        supply_job,
+    )
     from recipes_rag.eval.judges import commands as judge_commands
     from recipes_rag.eval.queries import commands as query_commands
     from recipes_rag.eval.validation import commands as validation_commands
@@ -55,6 +62,10 @@ def _register_builtin_commands() -> None:
             reference_job.register,
             judge_commands.register,
             validation_commands.register,
+            supply_job.register,
+            empty_review_job.register,
+            freeze_job.register,
+            report_job.register,
         ]
     )
 

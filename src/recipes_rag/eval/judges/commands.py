@@ -151,7 +151,7 @@ def run_judging(args: argparse.Namespace, settings: Settings) -> bool:
     with connect(settings) as conn:
         apply_schema(conn)
         queries = [q for q in read_queries(conn) if q.split in splits]
-        pool = read_pool(conn, splits=splits, sources=sources, depth=args.depth)
+        pool = read_pool(conn, splits=splits, sources=sources, depth=args.depth, query_ids=args.query or None)
         plan = build_plan(queries, pool, dictionary, guide, llm_diets=llm_diets)
         has_work = bool(plan.recipe_questions) if args.judge == "decider" else bool(plan.llm_tasks)
         if not has_work:
@@ -365,6 +365,9 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "--source", action="append", choices=SOURCES, help="pool source (repeatable; default all)"
     )
     run.add_argument("--split", choices=["dev", "test"], default=None)
+    run.add_argument(
+        "--query", action="append", help="judge only this query's pools (repeatable; default all)"
+    )
     run.add_argument(
         "--depth", type=int, default=DEFAULT_DEPTH, help="ranks taken from each pool (default 100)"
     )

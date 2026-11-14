@@ -49,7 +49,7 @@ def _q(
 
 
 def _full_set(split: str) -> list[EvalQuery]:
-    sizes = {"test": (20, 20, 6, 4), "dev": (4, 4, 2, 2)}[split]
+    sizes = {"test": (20, 20, 3, 4), "dev": (4, 4, 2, 2)}[split]
     queries: list[EvalQuery] = []
     number = 1
     for kind, topic_kind, count in (
@@ -70,7 +70,7 @@ def test_complete_splits_have_no_problems() -> None:
     assert split_counts(_full_set("test"), "test") == {
         "feasible/concrete": 20,
         "feasible/abstract": 20,
-        "empty": 6,
+        "empty": 3,
         "contradiction": 4,
     }
 

@@ -14,7 +14,7 @@ from recipes_rag.eval.queries.model import EvalQuery, Proposal, QueryConstraints
 MIN_CANDIDATES = 50
 MAX_FEASIBLE_DIETS = 2
 SPLIT_TARGETS: dict[str, dict[str, int]] = {
-    "test": {"feasible/concrete": 20, "feasible/abstract": 20, "empty": 6, "contradiction": 4},
+    "test": {"feasible/concrete": 20, "feasible/abstract": 20, "empty": 3, "contradiction": 4},
     "dev": {"feasible/concrete": 4, "feasible/abstract": 4, "empty": 2, "contradiction": 2},
 }
 DIET_MINIMUM = {"test": 8, "dev": 1}

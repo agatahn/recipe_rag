@@ -1072,6 +1072,24 @@ def test_depth_filters_by_best_channel_rank_not_by_unique_position(
     assert not any(r.recipe_id == 2 and r.source == "empty_check" for r in rows)
 
 
+def test_read_pool_can_be_limited_to_named_queries(
+    eval_conn: psycopg.Connection, pg_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from recipes_rag.eval.judges.pairs import read_pool
+
+    _judge_setup(eval_conn, tmp_path, monkeypatch, pg_url)
+    everything = read_pool(eval_conn, splits=["dev"], sources=["pool_unfiltered"], depth=100)
+    assert {r.query_id for r in everything} == {"dev-feasible-01"}
+    none = read_pool(
+        eval_conn, splits=["dev"], sources=["pool_unfiltered"], depth=100, query_ids=["dev-feasible-02"]
+    )
+    assert none == []
+    named = read_pool(
+        eval_conn, splits=["dev"], sources=["pool_unfiltered"], depth=100, query_ids=["dev-feasible-01"]
+    )
+    assert named == everything
+
+
 def test_depth_limits_the_pools_and_is_recorded_in_the_summary(
     eval_conn: psycopg.Connection,
     pg_url: str,
@@ -1719,3 +1737,70 @@ def test_skip_violators_needs_the_thresholds_file(
     missing = tmp_path / "no-thresholds.toml"
     assert _judge(guide, "--judge", "llm", "--skip-violators", "--thresholds", str(missing)) == 2
     assert llm.calls == 0
+
+
+def _replacement_sheet(tmp_path, proposals, replaces):
+    from recipes_rag.eval.queries import commands
+
+    path = tmp_path / "queries_dev_replace.toml"
+    commands.export_proposals(
+        path, proposals, seed=2, created_at="2026-11-14T10:00:00+00:00", replaces=replaces
+    )
+    path.write_text(
+        path.read_text(encoding="utf-8").replace('approved = ""', "approved = true"), encoding="utf-8"
+    )
+    return path
+
+
+def test_an_approved_replacement_marks_the_old_query_replaced(
+    eval_conn: psycopg.Connection, dictionary: Dictionary, tmp_path
+) -> None:
+    from query_fixtures import complete_dev_proposals, make_proposal
+
+    from recipes_rag.eval.queries.index import MemoryIndex
+
+    records = _seed_ground_truth(eval_conn)
+    index = MemoryIndex(records, dictionary)
+    first = _import(
+        eval_conn, dictionary, _sheet_with(tmp_path, complete_dev_proposals(index)), tmp_path / "q.json"
+    )
+    eval_conn.commit()
+    assert first.problems == ()
+    old = next(q for q in first.imported if q.constraints.topic == "dish a")
+    new = make_proposal(index, "feasible", topic_kind="concrete", diets=(Diet.VEGAN,), topic="dish z")
+    sheet = _replacement_sheet(tmp_path, [new], [old.query_id])
+    second = _import(eval_conn, dictionary, sheet, tmp_path / "q.json")
+    eval_conn.commit()
+    assert [q.replaces for q in second.imported] == [old.query_id]
+    rows = dict(eval_conn.execute("SELECT query_id, status FROM eval.queries").fetchall())
+    assert rows[old.query_id] == "replaced"
+    assert rows[second.imported[0].query_id] == "active"
+    replaces = eval_conn.execute(
+        "SELECT replaces FROM eval.queries WHERE query_id = %s", (second.imported[0].query_id,)
+    ).fetchone()
+    assert replaces == (old.query_id,)
+
+
+def test_a_replacement_that_breaks_the_coverage_is_rejected_and_stores_nothing(
+    eval_conn: psycopg.Connection, dictionary: Dictionary, tmp_path
+) -> None:
+    from query_fixtures import complete_dev_proposals, make_proposal
+
+    from recipes_rag.errors import EvalInputError
+    from recipes_rag.eval.queries.index import MemoryIndex
+
+    records = _seed_ground_truth(eval_conn)
+    index = MemoryIndex(records, dictionary)
+    first = _import(
+        eval_conn, dictionary, _sheet_with(tmp_path, complete_dev_proposals(index)), tmp_path / "q.json"
+    )
+    eval_conn.commit()
+    only_dairy_free = next(q for q in first.imported if q.constraints.topic == "dish d")
+    new = make_proposal(index, "feasible", topic_kind="concrete", diets=(Diet.VEGAN,), topic="dish z")
+    sheet = _replacement_sheet(tmp_path, [new], [only_dairy_free.query_id])
+    with pytest.raises(EvalInputError, match="dairy_free"):
+        _import(eval_conn, dictionary, sheet, tmp_path / "q.json")
+    eval_conn.rollback()
+    statuses = {r[0] for r in eval_conn.execute("SELECT status FROM eval.queries").fetchall()}
+    assert statuses == {"active"}
+    assert eval_conn.execute("SELECT count(*) FROM eval.queries").fetchone() == (12,)

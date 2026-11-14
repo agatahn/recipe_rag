@@ -37,6 +37,7 @@ from recipes_rag.eval.queries.model import (
     load_templates,
 )
 from recipes_rag.eval.sheets import SheetItem, export_sheet, import_sheet
+from recipes_rag.eval.supply import Replacement, apply_replacements
 from recipes_rag.eval.topics import render_title_report, title_ngrams
 
 log = logging.getLogger(__name__)
@@ -80,7 +81,7 @@ def open_session(settings: Settings, dictionary: Dictionary, data_dir: Path) -> 
 # --- sheets ---------------------------------------------------------------------------------------------
 
 
-def _item(position: int, p: Proposal) -> SheetItem:
+def _item(position: int, p: Proposal, replaces: str | None = None) -> SheetItem:
     c = p.constraints
     readonly: dict[str, Any] = {
         "text": p.text,
@@ -98,15 +99,30 @@ def _item(position: int, p: Proposal) -> SheetItem:
         readonly["topic_kind"] = p.topic_kind
     if p.candidate_count is not None:
         readonly["candidate_count"] = p.candidate_count
+    if replaces is not None:
+        readonly["replaces"] = replaces
     return SheetItem(ITEM_ID.format(position), readonly, {"approved": ""})
 
 
 def export_proposals(
-    path: Path, proposals: Sequence[Proposal], *, seed: int, created_at: str | None = None
+    path: Path,
+    proposals: Sequence[Proposal],
+    *,
+    seed: int,
+    created_at: str | None = None,
+    replaces: Sequence[str | None] | None = None,
 ) -> None:
-    """Write the review sheet: texts and constraints only, never recipes (FR-018)."""
+    """Write the review sheet: texts and constraints only, never recipes (FR-018).
+
+    `replaces[i]` names the low-supply query that proposal `i` would replace (FR-037).
+    """
+    targets = replaces if replaces is not None else [None] * len(proposals)
     export_sheet(
-        path, "queries", seed, [_item(i, p) for i, p in enumerate(proposals, start=1)], created_at=created_at
+        path,
+        "queries",
+        seed,
+        [_item(i, p, targets[i - 1]) for i, p in enumerate(proposals, start=1)],
+        created_at=created_at,
     )
 
 
@@ -192,6 +208,7 @@ def import_queries(
     existing = store.read_queries()
     numbers = _next_numbers(existing)
     imported: list[EvalQuery] = []
+    replacements: list[Replacement] = []
     for item in items:
         if item.editable.get("approved") is not True:
             continue
@@ -206,20 +223,28 @@ def import_queries(
         numbers[key] = numbers.get(key, 0) + 1
         if numbers[key] > MAX_PER_KIND:
             raise EvalInputError(f"more than {MAX_PER_KIND} {proposal.split} {proposal.kind} queries")
-        imported.append(
-            EvalQuery(
-                query_id=f"{proposal.split}-{proposal.kind}-{numbers[key]:02d}",
-                text=proposal.text,
-                kind=proposal.kind,
-                split=proposal.split,
-                topic_kind=proposal.topic_kind,
-                constraints=proposal.constraints,
-                candidate_count=proposal.candidate_count,
-                template_id=proposal.template_id,
-                status="active",
-            )
+        query = EvalQuery(
+            query_id=f"{proposal.split}-{proposal.kind}-{numbers[key]:02d}",
+            text=proposal.text,
+            kind=proposal.kind,
+            split=proposal.split,
+            topic_kind=proposal.topic_kind,
+            constraints=proposal.constraints,
+            candidate_count=proposal.candidate_count,
+            template_id=proposal.template_id,
+            status="active",
         )
-    store.write_queries(imported)
+        imported.append(query)
+        target = item.readonly.get("replaces")
+        if target:
+            replacements.append(Replacement(str(target), query))
+    plain = [q for q in imported if q.query_id not in {r.query.query_id for r in replacements}]
+    changed = (
+        apply_replacements([*existing, *plain], replacements, dictionary, support) if replacements else []
+    )
+    store.write_queries([*plain, *changed])
+    linked = {q.query_id: q for q in changed}
+    imported = [linked.get(q.query_id, q) for q in imported]
     everything = store.read_queries()
     previous: dict[str, Any] = {}
     if queries_file.is_file():

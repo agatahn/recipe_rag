@@ -19,7 +19,7 @@ from recipes_rag.eval.guide import Guide, build_questions
 from recipes_rag.eval.judges.base import Judgment, Question
 from recipes_rag.eval.judges.runner import LlmTask
 from recipes_rag.eval.queries.model import EvalQuery
-from recipes_rag.eval.states import Thresholds, constraint_state, recipe_state
+from recipes_rag.eval.states import State, Thresholds, constraint_state, recipe_state
 
 # the topic judge grades the unfiltered pool and the rejected sample, never the empty-query control set
 TOPIC_SOURCES = frozenset({"pool_unfiltered", "rejected"})
@@ -29,6 +29,7 @@ POOL_SQL = """
     FROM eval.reference r JOIN eval.queries q USING (query_id)
     WHERE q.split = ANY(%(splits)s) AND r.source = ANY(%(sources)s)
       AND (r.best_rank IS NULL OR r.best_rank <= %(depth)s)
+      AND (%(queries)s::text[] IS NULL OR r.query_id = ANY(%(queries)s))
     ORDER BY r.query_id, r.source, r.rank
 """
 
@@ -51,10 +52,22 @@ class JudgingPlan:
 
 
 def read_pool(
-    conn: Connection, *, splits: Sequence[str], sources: Sequence[str], depth: int
+    conn: Connection,
+    *,
+    splits: Sequence[str],
+    sources: Sequence[str],
+    depth: int,
+    query_ids: Sequence[str] | None = None,
 ) -> list[PoolRow]:
+    """Pool rows down to `depth`, optionally only for the named queries."""
     rows = conn.execute(
-        POOL_SQL, {"splits": list(splits), "sources": list(sources), "depth": depth}
+        POOL_SQL,
+        {
+            "splits": list(splits),
+            "sources": list(sources),
+            "depth": depth,
+            "queries": list(query_ids) if query_ids else None,
+        },
     ).fetchall()
     return [PoolRow(r[0], r[1], r[2]) for r in rows]
 
@@ -128,6 +141,41 @@ def build_plan(
     )
 
 
+def constraint_question_ids(query: EvalQuery, dictionary: Dictionary, guide: Guide) -> list[str]:
+    """The ids of the constraint questions of a query (diets, required and excluded entries)."""
+    return [q.question_id for q in _constraint_questions(query, dictionary, guide)]
+
+
+def judgment_state(
+    recipe_id: int,
+    question_id: str,
+    *,
+    confidences: Mapping[tuple[int, str], float],
+    thresholds: Thresholds,
+    decider_version: str,
+    llm_diets: Collection[Diet] = (),
+    llm_answers: Mapping[tuple[int, str], str] | None = None,
+) -> State:
+    """State of one constraint question for one recipe; no judgment means `unknown`.
+
+    Diets in `llm_diets` use the LLM's answer, every other question the Decider's confidence.
+    """
+    by_llm = question_id.startswith("diet:") and Diet(question_id.split(":", 1)[1]) in set(llm_diets)
+    negate = question_id.startswith("contains_derived:")
+    judgment: Judgment | None
+    if by_llm:
+        answer = (llm_answers or {}).get((recipe_id, question_id))
+        judgment = Judgment(recipe_id, question_id, "llm", "", "", answer, None) if answer else None
+    else:
+        p = confidences.get((recipe_id, question_id))
+        judgment = (
+            Judgment(recipe_id, question_id, "decider", decider_version, "", "yes" if p >= 0.5 else "no", p)
+            if p is not None
+            else None
+        )
+    return constraint_state(judgment, thresholds, negate=negate)
+
+
 def drop_violators(
     tasks: Sequence[LlmTask],
     queries: Mapping[str, EvalQuery],
@@ -147,7 +195,6 @@ def drop_violators(
     the filter never drops a recipe it cannot show to violate. Diets in `llm_diets` use the LLM's answers
     (`llm_answers`), the others the Decider's confidences. Other tasks pass through.
     """
-    answers = llm_answers or {}
     constraint_cache: dict[str, list[str]] = {}
     kept: list[LlmTask] = []
     dropped = 0
@@ -156,35 +203,21 @@ def drop_violators(
             kept.append(task)
             continue
         if task.query_id not in constraint_cache:
-            constraint_cache[task.query_id] = [
-                q.question_id for q in _constraint_questions(queries[task.query_id], dictionary, guide)
-            ]
-        states = []
-        for question_id in constraint_cache[task.query_id]:
-            by_llm = question_id.startswith("diet:") and Diet(question_id.split(":", 1)[1]) in set(llm_diets)
-            if by_llm:
-                answer = answers.get((task.recipe_id, question_id))
-                judgment = (
-                    Judgment(task.recipe_id, question_id, "llm", "", "", answer, None) if answer else None
-                )
-            else:
-                p = confidences.get((task.recipe_id, question_id))
-                judgment = (
-                    Judgment(
-                        task.recipe_id,
-                        question_id,
-                        "decider",
-                        decider_version,
-                        "",
-                        "yes" if p >= 0.5 else "no",
-                        p,
-                    )
-                    if p is not None
-                    else None
-                )
-            states.append(
-                constraint_state(judgment, thresholds, negate=question_id.startswith("contains_derived:"))
+            constraint_cache[task.query_id] = constraint_question_ids(
+                queries[task.query_id], dictionary, guide
             )
+        states: list[State] = [
+            judgment_state(
+                task.recipe_id,
+                question_id,
+                confidences=confidences,
+                thresholds=thresholds,
+                decider_version=decider_version,
+                llm_diets=llm_diets,
+                llm_answers=llm_answers,
+            )
+            for question_id in constraint_cache[task.query_id]
+        ]
         if recipe_state(states) == "violates":
             dropped += 1
         else:
