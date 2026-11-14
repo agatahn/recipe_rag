@@ -100,3 +100,12 @@ def test_the_prompt_has_a_version_and_no_guarantees() -> None:
     for banned in ("100%", "safe for allergies"):
         assert banned not in lowered
     assert lowered.count("guarantee") == lowered.count("never guarantee")  # only inside the instruction
+
+
+def test_prompt_v2_asks_for_ingredient_list_wording_and_a_check_reminder() -> None:
+    prompt = load_prompt("answer")
+    assert prompt.version == 2
+    lowered = prompt.text.lower()
+    assert "ingredient list" in lowered
+    assert "check the labels" in lowered
+    assert "do not recommend it" in lowered  # conflicting ingredients are flagged, not recommended
