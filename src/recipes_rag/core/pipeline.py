@@ -8,12 +8,29 @@ record; the evaluation runner stores it, and system code never reads it back (FR
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+import logging
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+import numpy as np
 from pydantic import BaseModel, Field, field_validator
+
+from recipes_rag.config import Settings
+from recipes_rag.core.answer import Answerer
+from recipes_rag.core.embeddings.models import EmbeddingModel
+from recipes_rag.core.embeddings.titan import cost_usd as titan_cost_usd
+from recipes_rag.core.llm_calls import CallRecorder, ModelCall
+from recipes_rag.core.search import SearchBackend
+from recipes_rag.errors import ModelCallError
+
+if TYPE_CHECKING:  # the pipeline reads a spec's switches; it does not depend on the registry module
+    from recipes_rag.variants.registry import VariantSpec
+
+log = logging.getLogger(__name__)
 
 MAX_IDS = 10
 TIMING_KEYS = frozenset({"total", "embed", "parse", "search", "rerank", "answer"})
@@ -33,17 +50,6 @@ class VariantOutput(BaseModel):
         if len(set(ids)) != len(ids):
             raise ValueError("recipe ids must be distinct")
         return ids
-
-
-@dataclass(frozen=True)
-class RecipeDoc:
-    """A recipe as the answer step and the reranker see it."""
-
-    id: int
-    title: str
-    ingredients: tuple[str, ...]
-    directions: tuple[str, ...]
-    text: str  # the embedding and reranking input (build_text)
 
 
 @dataclass(frozen=True)
@@ -106,3 +112,101 @@ class PipelineResult:
     def __post_init__(self) -> None:
         if (self.output is None) == (self.trace.error is None):
             raise ValueError("a pipeline result has an output or a trace error, never both or neither")
+
+
+class QueryEncoder(Protocol):
+    def encode_query_with_tokens(self, query: str) -> tuple[np.ndarray, int | None]: ...
+
+
+@dataclass(frozen=True)
+class PipelineDeps:
+    """Everything `run_query` calls out to. Steps depend on these protocols, not on AWS or the
+    database, so tests use fakes and the variants share one implementation (constitution IV)."""
+
+    search: SearchBackend
+    encoders: Mapping[str, QueryEncoder]  # key: bge | titan | qwen; built lazily by variants.deps
+    answerer: Answerer
+    recorder: CallRecorder
+    settings: Settings
+    closers: tuple[Callable[[], None], ...] = ()
+
+    def close(self) -> None:
+        for closer in self.closers:
+            closer()
+
+
+def _ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+def _record_embed(
+    deps: PipelineDeps, spec: VariantSpec, run_id: str, query_id: str, tokens: int | None, latency_ms: int
+) -> None:
+    model: EmbeddingModel = spec.embedding
+    titan = tokens is not None
+    cost = Decimal(str(titan_cost_usd(tokens))).quantize(Decimal("0.000001")) if titan else Decimal(0)
+    deps.recorder(
+        ModelCall(
+            run_id=run_id,
+            query_id=query_id,
+            variant=spec.name,
+            step="embed",
+            model=model.model_id,
+            backend="bedrock" if titan else "local",
+            tokens_in=tokens,
+            tokens_out=None,
+            latency_ms=latency_ms,
+            cost_usd=cost,
+            cost_equivalent_usd=None,
+            status="ok",
+        )
+    )
+
+
+def run_query(
+    spec: VariantSpec, query: str, deps: PipelineDeps, *, run_id: str, query_id: str
+) -> PipelineResult:
+    """One query through one variant. A query that fails after retries returns an error trace."""
+    if spec.family != "v0":
+        raise NotImplementedError(f"{spec.name}: the V1 pipeline is not built yet")
+    return _run_v0(spec, query, deps, run_id=run_id, query_id=query_id)
+
+
+def _run_v0(
+    spec: VariantSpec, query: str, deps: PipelineDeps, *, run_id: str, query_id: str
+) -> PipelineResult:
+    """V0: embed the raw query, rank by cosine, answer. No parser, constraints or reranker."""
+    started = time.perf_counter()
+    timings: dict[str, int] = {}
+    retried = 0
+    candidates: tuple[Mapping[str, Any], ...] = ()
+    try:
+        step = time.perf_counter()
+        vector, tokens = deps.encoders[spec.embedding.key].encode_query_with_tokens(query)
+        timings["embed"] = _ms(step)
+        _record_embed(deps, spec, run_id, query_id, tokens, timings["embed"])
+
+        step = time.perf_counter()
+        hits = deps.search.vector_top(spec.embedding, vector, deps.settings.final_k)
+        timings["search"] = _ms(step)
+        candidates = tuple({"recipe_id": h.recipe_id, "vec_rank": h.vec_rank, "score": h.score} for h in hits)
+
+        ids = [h.recipe_id for h in hits]
+        step = time.perf_counter()
+        if ids:
+            docs = deps.search.fetch_texts(ids)
+            answer = deps.answerer.answer(
+                query, [docs[i] for i in ids], run_id=run_id, query_id=query_id, variant=spec.name
+            )
+            text, retried = answer.text, answer.retries
+        else:
+            text = "No recipes were found for this request."
+        timings["answer"] = _ms(step)
+    except ModelCallError as exc:
+        log.warning("%s failed for %s: %s", spec.name, query_id, exc)
+        timings["total"] = _ms(started)
+        trace = Trace(variant=spec.name, candidates=candidates, timings_ms=timings, error=str(exc))
+        return PipelineResult(output=None, trace=trace)
+    timings["total"] = _ms(started)
+    trace = Trace(variant=spec.name, candidates=candidates, timings_ms=timings, retried_calls=retried)
+    return PipelineResult(output=VariantOutput(recipe_ids=ids, answer=text, status="ok"), trace=trace)

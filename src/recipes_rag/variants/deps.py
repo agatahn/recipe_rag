@@ -1,0 +1,75 @@
+"""Wiring: the real dependencies of `core.pipeline.run_query`, built for the variants that will run.
+
+Encoders are created on first use, so a Titan-only run never loads torch and a local run never
+needs AWS credentials for embeddings. The database pool and the call recorder share one pool.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING
+
+from recipes_rag.config import Settings
+from recipes_rag.core.answer import BedrockAnswerer
+from recipes_rag.core.embeddings.local import local_encoder
+from recipes_rag.core.embeddings.models import MODELS, TITAN
+from recipes_rag.core.embeddings.titan import titan_encoder
+from recipes_rag.core.llm_calls import ModelCall, record_call
+from recipes_rag.core.pipeline import PipelineDeps, QueryEncoder
+from recipes_rag.core.search import PostgresSearch
+from recipes_rag.db import connect_pool
+from recipes_rag.variants.registry import VariantSpec
+
+if TYPE_CHECKING:
+    from psycopg import Connection
+    from psycopg_pool import ConnectionPool
+
+
+class LazyEncoders(Mapping[str, QueryEncoder]):
+    """Encoders by model key, built on first access."""
+
+    def __init__(self, settings: Settings, keys: Sequence[str]) -> None:
+        self._settings = settings
+        self._keys = tuple(dict.fromkeys(keys))
+        self._built: dict[str, QueryEncoder] = {}
+
+    def __getitem__(self, key: str) -> QueryEncoder:
+        if key not in self._keys:
+            raise KeyError(key)
+        if key not in self._built:
+            model = MODELS[key]
+            self._built[key] = (
+                titan_encoder(self._settings) if model is TITAN else local_encoder(model, self._settings)
+            )
+        return self._built[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._keys)
+
+    def __len__(self) -> int:
+        return len(self._keys)
+
+
+class PoolRecorder:
+    """Writes each model call to `llm_calls` in its own short transaction."""
+
+    def __init__(self, pool: ConnectionPool[Connection]) -> None:
+        self._pool = pool
+
+    def __call__(self, call: ModelCall) -> None:
+        with self._pool.connection() as conn:
+            record_call(conn, call)
+
+
+def build_deps(settings: Settings, specs: Sequence[VariantSpec]) -> PipelineDeps:
+    """Dependencies for the given variants. V1 pieces (parser, reranker) join with the V1 tasks."""
+    pool = connect_pool(settings, max_size=max(4, settings.dev_concurrency))
+    recorder = PoolRecorder(pool)
+    return PipelineDeps(
+        search=PostgresSearch(pool),
+        encoders=LazyEncoders(settings, [spec.embedding.key for spec in specs]),
+        answerer=BedrockAnswerer(settings, recorder=recorder),
+        recorder=recorder,
+        settings=settings,
+        closers=(pool.close,),
+    )
