@@ -94,7 +94,14 @@ def test_the_results_option_is_repeatable() -> None:
 def test_returned_recipes_of_contradiction_queries_are_not_judged() -> None:
     queries = [
         _query("dev-feasible-01"),
-        _query("dev-contradiction-01", kind="contradiction").model_copy(update={"candidate_count": None}),
+        _query("dev-feasible-09").model_copy(
+            update={
+                "query_id": "dev-contradiction-01",
+                "kind": "contradiction",
+                "candidate_count": None,
+                "topic_kind": None,
+            }
+        ),
         _query("dev-empty-01", kind="empty"),
     ]
     rows = [PoolRow(q.query_id, "results", n) for n, q in enumerate(queries, 1)]
