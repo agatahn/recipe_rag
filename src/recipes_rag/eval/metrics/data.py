@@ -7,8 +7,10 @@ thresholds and per-diet judge choice are the frozen ones (FR-036); the caller ch
 from __future__ import annotations
 
 import logging
+import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +70,30 @@ def run_split(run_id: str) -> str:
     if split not in ("dev", "test"):
         raise EvalInputError(f"cannot read the split from run id {run_id!r}")
     return split
+
+
+RUN_STAMP = re.compile(r"(\d{8}T\d{6})Z$")
+
+
+def dev_runs_before(run_ids: Iterable[str], freeze_created_at: str | datetime | None) -> int:
+    """How many dev runs were made before the variant freeze (FR-031a); all of them without a freeze.
+
+    A dev run id ends in its UTC start time (`...-20261115T103619Z`). An id without one cannot be placed
+    in time and does not count as made before the freeze.
+    """
+    if freeze_created_at is None:
+        return len(set(run_ids))
+    frozen_at = (
+        freeze_created_at
+        if isinstance(freeze_created_at, datetime)
+        else datetime.fromisoformat(freeze_created_at)
+    )
+    count = 0
+    for run_id in set(run_ids):
+        match = RUN_STAMP.search(run_id)
+        if match and datetime.strptime(match.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=UTC) < frozen_at:
+            count += 1
+    return count
 
 
 def read_results(conn: Connection, run_ids: Sequence[str]) -> list[ResultRow]:
@@ -202,12 +228,16 @@ def load_inputs(
             RerankerSessionRow(r[0], r[1], float(r[2]), int(r[3]))
             for r in conn.execute(SESSIONS_SQL, (all_runs,)).fetchall()
         ]
-        dev_runs = conn.execute(
-            "SELECT count(DISTINCT run_id) FROM eval.results WHERE run_id LIKE 'dev-%'"
-        ).fetchone()
+        dev_run_ids = [
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT run_id FROM eval.results WHERE run_id LIKE 'dev-%'"
+            ).fetchall()
+        ]
         tags = read_system_tags(conn)
         storage = _storage(conn)
-    record = variant_freeze.read_variant_freeze() if split == "test" else None
+    freeze = variant_freeze.read_variant_freeze()
+    record = freeze if split == "test" else None
     return ReportInputs(
         run_ids=(run_id,),
         with_run_ids=tuple(with_run_ids),
@@ -229,7 +259,7 @@ def load_inputs(
         fingerprint=_fingerprint(paths.reports_dir(data_dir), run_id),
         eval_freeze=str(frozen.get("git_tag", "eval-freeze")),
         variant_freeze=f"variants-freeze-{record['number']}" if record else None,
-        dev_run_count=int(dev_runs[0]) if dev_runs else 0,
+        dev_run_count=dev_runs_before(dev_run_ids, freeze["created_at"] if freeze else None),
         environment=ENVIRONMENT,
         price_source=settings.reranker_price_source,
         price_date=str(settings.block_started_at),

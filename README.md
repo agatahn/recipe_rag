@@ -12,7 +12,7 @@ The question is how much constraint precision comes from the pipeline design rat
 embedding model. Design and decisions: [docs/plan.md](docs/plan.md) and
 [docs/decisions.md](docs/decisions.md) (in Polish); feature specs in [specs/](specs/).
 
-> Status: the index (block 3), the evaluation set (block 4) and the variants with the metrics report (block 5, code) are in place. The reranker runs and the frozen test run are still to do, so no test results are published yet.
+> Status: the index (block 3), the evaluation set (block 4) and the first results of V0 and V1 without the reranker (block 5) are in place. The reranked variants, and with them the pre-registered comparisons G1 and G2, are still to do.
 
 ## Data and licensing
 
@@ -189,4 +189,19 @@ guarantee.
 
 ## Results
 
-Coming with plan blocks 4–10.
+First results on the frozen test set (run `test-ee37d755-a0b0d77d`, 40 feasible queries, 10 recipes per
+query, judged by the stage-1 judges; full tables and intervals in
+[results/test-ee37d755-a0b0d77d.md](results/test-ee37d755-a0b0d77d.md)). Strict combined P@10 counts a
+recipe only if it satisfies every constraint and is on topic; the range runs from "an unknown judgment is
+wrong" to "an unknown judgment is right".
+
+| Variant | Strict combined P@10 | Confirmed violations in the top 10 |
+|---|---|---|
+| `v0_bge` | 0.28 to 0.30 | 4.3 |
+| `v0_titan` | 0.38 to 0.40 | 4.5 |
+| `v0_qwen` | 0.40 to 0.44 | 4.0 |
+| `v1_no_rerank` | 0.63 to 0.68 | 0.8 |
+
+Read these as exploratory: the pre-registered comparisons G1 (`v1` against `v0_titan`) and G2 (`v1`
+against `v1_no_filter`) need the reranker and are reported as pending. The judges are validated on about
+40 recipes, nine queries have low supply, and only three `empty` queries are in the test set.
