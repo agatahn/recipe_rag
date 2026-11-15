@@ -61,6 +61,9 @@ def test_the_test_gate_refuses_before_any_call_with_exit_two(
     monkeypatch.setattr(commands, "assert_frozen", lambda settings: None)
     monkeypatch.setattr(freeze, "default_git", FakeGit())
     monkeypatch.setattr(freeze, "VARIANT_FREEZE_PATH", freeze.VARIANT_FREEZE_PATH.with_name("none.toml"))
+    monkeypatch.setattr(
+        freeze, "read_variant_freeze", lambda *a, **k: None
+    )  # the repository has a record now
     monkeypatch.setattr(commands.variant_freeze, "default_git", FakeGit())
 
     def fail(*args: Any, **kwargs: Any) -> None:
