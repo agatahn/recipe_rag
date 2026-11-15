@@ -141,4 +141,13 @@ def test_the_prompt_examples_use_only_listed_topics_and_always_give_keywords(set
     assert used
     assert all(u == "null" or u in names for u in used)
     assert examples.count("keywords") >= examples.count("topic ")  # every example gives keywords
-    assert load_prompt("parser").version == 2
+    assert load_prompt("parser").version == 3
+
+
+def test_the_prompt_tells_the_model_to_require_ingredients_after_with_phrases() -> None:
+    from recipes_rag.core.prompts import load_prompt
+
+    text = load_prompt("parser").text.lower()
+    for cue in ('"with"', '"made with"', '"that uses"'):
+        assert cue in text
+    assert "even an unusual one" in text
