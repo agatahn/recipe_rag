@@ -21,6 +21,9 @@ for research only. **This repository contains no recipe data**: only code, aggre
 single examples. You need to request the dataset yourself. The RecipeNLG `NER` column is used only
 for evaluation, never by the search system.
 
+The code is released under the [MIT License](LICENSE). The license covers this repository only,
+not the RecipeNLG corpus or the models used, which keep their own terms.
+
 ## Setup
 
 Requirements: Python 3.12 with [uv](https://docs.astral.sh/uv/), Docker, and for the Titan
