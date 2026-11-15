@@ -18,6 +18,7 @@ from recipes_rag.eval.states import State, Thresholds, constraint_state, recipe_
 UnknownSource = Literal["cannot_tell", "uncertain", "failed", "not_judged"]
 GradeSource = Literal["failed", "not_judged"]
 RELEVANT_GRADE = 2  # topic grade 2 or 3 is relevant (FR-036)
+MAX_FAILED_SHARE = 0.01  # SC-005: at most 1% of the pairs may lack a judgment, each with a permanent failure
 
 Pair = tuple[int, str]
 
@@ -131,3 +132,57 @@ def returned_states(
                 with_topic=query_id in feasible,
             )
     return table
+
+
+def has_judgment(
+    recipe_id: int, query_id: str, question_ids: Sequence[str], judged: JudgedData, *, with_topic: bool
+) -> bool:
+    """Whether any question of the query has a cached judgment for the recipe (the judged pool, FR-037)."""
+    for question_id in question_ids:
+        by_llm = question_id.startswith("diet:") and Diet(question_id.split(":", 1)[1]) in judged.llm_diets
+        source = judged.llm_answers if by_llm else judged.confidences
+        if (recipe_id, question_id) in source:
+            return True
+    return with_topic and (recipe_id, f"topic:{query_id}") in judged.llm_answers
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """How many (recipe, question) pairs of the returned recipes have a judgment (SC-005)."""
+
+    total: int
+    failed: int  # no judgment, a permanent failure recorded
+    not_judged: int  # no judgment and no failure
+
+    @property
+    def final(self) -> bool:
+        """SC-005: nothing unjudged without a failure, and at most 1% of the pairs failed."""
+        return self.not_judged == 0 and self.failed <= MAX_FAILED_SHARE * self.total
+
+
+def judging_coverage(
+    recipes: Mapping[str, Iterable[int]],
+    questions: Mapping[str, Sequence[str]],
+    *,
+    feasible: Collection[str],
+    judged: JudgedData,
+) -> Coverage:
+    total = failed = not_judged = 0
+    for query_id, recipe_ids in recipes.items():
+        ids = [*questions.get(query_id, ())]
+        if query_id in feasible:
+            ids.append(f"topic:{query_id}")
+        for recipe_id in dict.fromkeys(recipe_ids):
+            for question_id in ids:
+                by_llm = question_id.startswith("topic:") or (
+                    question_id.startswith("diet:") and Diet(question_id.split(":", 1)[1]) in judged.llm_diets
+                )
+                source = judged.llm_answers if by_llm else judged.confidences
+                total += 1
+                if (recipe_id, question_id) in source:
+                    continue
+                if (recipe_id, question_id) in judged.failed:
+                    failed += 1
+                else:
+                    not_judged += 1
+    return Coverage(total, failed, not_judged)
