@@ -9,10 +9,65 @@ two pipelines on the same 50k-recipe corpus and the same query set:
   vector + full-text retrieval and a reranker, plus control variants.
 
 The question is how much constraint precision comes from the pipeline design rather than from the
-embedding model. Design and decisions: [docs/plan.md](docs/plan.md) and
-[docs/decisions.md](docs/decisions.md) (in Polish); feature specs in [specs/](specs/).
+embedding model. The main design principles and decisions are summarised in
+[Design principles and key decisions](#design-principles-and-key-decisions) below. The full plan,
+the decision log and the feature specifications are working documents (in Polish) kept outside this
+repository.
 
 > Status: the index (block 3), the evaluation set (block 4) and the first results of V0 and V1 without the reranker (block 5) are in place. The reranked variants, and with them the pre-registered comparisons G1 and G2, are still to do.
+
+## Design principles and key decisions
+
+**Thesis.** Semantic similarity is not constraint satisfaction. A naive retriever asked for a
+gluten-free recipe returns a dish with soy sauce, because the text matches perfectly.
+
+**Principles the code follows**
+
+1. **The system sees only recipe text**: title, raw ingredient lines and directions. Production data
+   has no clean metadata, so extraction at load time is part of the system. The RecipeNLG `NER`
+   column is evaluation-only and no system code reads it.
+2. **Ground truth is independent of the system.** Returned recipes are judged by evaluation judges
+   that read the full recipe text and do not use the system's dictionary: a small constraint model
+   (Strands Decider 2B) and an LLM topic judge. The judges are validated against hand labels, and
+   they are never part of the system (not in the filter, the ranking or the answer). Otherwise a
+   filter judged by its own blind spots would score its errors as correct.
+3. **One dictionary owns the domain knowledge.** Tags are computed by the project's ingredient
+   dictionary on raw ingredient lines: `ingredient_terms` (for required ingredients), `all_terms`
+   (for excluded ones, including the base of derived products such as soy sauce) and `diets`. Diets
+   are stored as positive tags, so each constraint is one containment or overlap condition.
+4. **A diet tag is a claim of absence, not a guarantee.** It means that at least one ingredient line
+   was recognised and no recognised line must violate the diet. A line with alternatives violates
+   only if every alternative does, an ambiguous ingredient is assumed to violate, and a recipe with
+   no recognised line gets no diet tags. Docs, answers and the evaluation never claim more.
+5. **Hard constraints filter before ranking.** Diets, excluded and required dictionary ingredients
+   are applied in the SQL `WHERE` clause, never in Python after ranking. The ranking channels get the
+   query without its hard constraints. An ingredient outside the dictionary is a soft signal and
+   never a filter.
+6. **Contradictions are refused by code.** A required ingredient that violates a requested diet, or
+   that equals or derives from an excluded one, is refused before any search, with a templated
+   explanation and no model call.
+7. **A fair comparison needs a shared core.** Variants are switches over one code path, not forks, and
+   every variant returns the same contract. All embedding models get the same input: one recipe is one
+   document, with no chunking, and model-specific prefixes are fixed constants.
+8. **Freeze, then measure.** The query set, thresholds and judges are frozen before the test split is
+   run, and so is the variant configuration (tags `eval-freeze-1` and `variants-freeze-1`). Two
+   primary comparisons were fixed in advance: G1, `v1` against `v0_titan` on strict combined P@10, and
+   G2, `v1` against `v1_no_filter` on violations@10. Tuning on the dev split touches only V1.
+9. **Paid cloud resources exist only while measuring.** The reranker endpoint is created for one
+   measurement session and always deleted afterwards.
+
+**Key decisions**
+
+| Area | Decision | Why |
+|---|---|---|
+| Embeddings | Three models behind one interface: `bge-small` (local), Titan Text Embeddings V2 (Bedrock) and Qwen3-Embedding-0.6B (local) | Three roles that span the quality range, so the cost of cheaper options can be measured; Titan and Qwen3 share the vector size (1024), so their difference comes from the model, not the dimensions |
+| Storage and search | PostgreSQL 16 + pgvector with raw parameterized SQL, no ORM; one full-text index over the whole recipe with weighted sections | One database holds recipes, embeddings, call records and the evaluation schema, with the same code locally and in the cloud; the SQL is part of what the project demonstrates |
+| Retrieval channels | Vector search gets `search_text` and full-text search gets `keywords`, both produced by the parser from the query minus its hard constraints; results are fused with reciprocal rank fusion | Constraints must not leak into ranking, where similarity cannot enforce them |
+| Reranker | Cohere Rerank 3.5 on a SageMaker real-time endpoint in eu-north-1, started per measurement session | Bedrock offers no reranker in that Region, and an always-on endpoint costs too much for a demo |
+| Agent (V2) | Deferred; contradiction checking lives in `core/` as plain code | The verifier's checks are either plain code (contradictions) or belong in tagging (ingredients mentioned only in the directions); a topic-in-title rejection would be a bad reason to reject and would inflate topic scores by construction |
+| Evaluation | Judges instead of the `NER` column or topic-in-title; every metric has a lower and an upper bound for `unknown` judgments | `NER` errors are systematic (lost modifiers and alternatives), and a judge's doubt must not hide inside a number |
+| Languages | Evaluation queries are in English, like the corpus | No translation noise in the measurement |
+| Region | Everything runs in eu-north-1, with Titan and every Claude call going through Bedrock | One Region keeps cost, latency and access simple |
 
 ## Data and licensing
 
@@ -92,14 +147,13 @@ forces `cpu` or `cuda`). `uv sync --extra local` installs the CUDA 13.0 build of
 and Linux.
 
 Titan is billed at 0.021 USD per million input tokens in eu-north-1 (on-demand, AWS Price List
-2026-11-07; [DP-016](docs/decisions.md)). Its wall-clock time reflects the account's on-demand rate
+2026-11-07). Its wall-clock time reflects the account's on-demand rate
 limit (about 1.4 recipes/s, throttled above a few requests per second), not the model's speed. The longest recipe is 2 504 Titan tokens, well under its 8 192 limit.
 
 ## Variants
 
 The eight variants are switches over one code path (`core/pipeline.py`); a control variant turns off or
-replaces exactly one step of V1 (specification: [specs/004-variants-first-results](specs/004-variants-first-results/spec.md);
-decisions DP-023 to DP-026 in [docs/decisions.md](docs/decisions.md), in Polish).
+replaces exactly one step of V1.
 
 | Variant | Parser | SQL filter | Full text | Reranker | Notes |
 |---|---|---|---|---|---|
@@ -119,7 +173,7 @@ outside the dictionary is a soft ranking signal, never a filter.
 **Region and hosting.** Everything runs in eu-north-1. Titan embeddings and every Claude call of the system
 go through Amazon Bedrock. Bedrock offers no reranker in that Region, so the reranker is the same Cohere
 Rerank 3.5 on a SageMaker real-time endpoint that exists only for a measurement session and is deleted
-afterwards (DP-023). The reranked variants (`v1`, `v1_no_fts`, `v1_no_filter`, `v1_oracle`) run only when a
+afterwards. The reranked variants (`v1`, `v1_no_fts`, `v1_no_filter`, `v1_oracle`) run only when a
 reranker package is configured; until then the comparisons G1 and G2 stay pending.
 
 **Run it.**
@@ -151,9 +205,8 @@ identical numbers.
 
 ## Evaluation
 
-Block 4 builds the evaluation set and the judges that every pipeline variant is later measured with
-(specification: [specs/003-evaluation-set](specs/003-evaluation-set/spec.md); decisions
-DP-013 to DP-022 in [docs/decisions.md](docs/decisions.md), in Polish). Everything lives in
+Block 4 builds the evaluation set and the judges that every pipeline variant is later measured with.
+Everything lives in
 `src/recipes_rag/eval/` and runs through one command, `uv run recipes-eval <step>`.
 
 **Rebuild order** (each step is cached or idempotent): `ground-truth` (auxiliary labels from `NER` and

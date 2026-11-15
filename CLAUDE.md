@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-RAG over recipes with hard constraints (diets, excluded/required ingredients). The goal is a public repo comparing two pipeline variants (V0 vector baseline, V1 hybrid with SQL filters + rerank, plus V1 control variants) on the same corpus and query set. A V2 agent is deferred (decision DP-008 in [docs/decisions.md](docs/decisions.md)). Full plan and design decisions: [docs/plan.md](docs/plan.md).
+RAG over recipes with hard constraints (diets, excluded/required ingredients). The goal is a public repo comparing two pipeline variants (V0 vector baseline, V1 hybrid with SQL filters + rerank, plus V1 control variants) on the same corpus and query set. A V2 agent is deferred (decision DP-008). Full plan and design decisions (DP-xxx): `docs/plan.md` and `docs/decisions.md`. These and `specs/` are the author's local working documents, not part of the public repository (gitignored); the public summary is the README section "Design principles and key decisions".
 
 ## Language
 
@@ -61,20 +61,20 @@ Kaggle credentials, `AWS_PROFILE` and `RECIPES_RAG_*` overrides go in `.env` (se
 - `src/recipes_rag/eval/`: block 4, evaluation only (never imported by `dictionary/ core/ index/ data/`): ground truth, queries, pools, judges (`judges/`: Decider, Claude Code and Bedrock backends, cache, runner), stage-1 validation (`validation/`), supply, empty review, freeze and report; version-controlled inputs in `eval/data/` (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`, `templates.toml`); entry point `recipes-eval` (`cli.py`); block 5 adds `runs/` (runner, variant freeze, pre-flight, `run` and `variants freeze`) and `metrics/` (states, precision, nDCG, parser agreement, bootstrap, costs, report)
 - `tests/` mirrors `src/recipes_rag/`
 - `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/` (incl. `embedding_runs.jsonl`, `embeddings.md`), `labels/` (hand-labelled direction roles, local only), `eval/` (review `sheets/` and `reports/` of block 4, local only)
-- `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block
-- `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills
+- `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block (local only, gitignored)
+- `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills (local only, gitignored)
 
 Planned packages (see plan, section 9): `mcp_server.py`.
 
 ## Constitution
 
-Non-negotiable design rules, data licensing and the development workflow live in the constitution; it takes precedence over the rest of this file:
+Non-negotiable design rules, data licensing and the development workflow live in the constitution; it takes precedence over the rest of this file. The file is local only (gitignored); in a fresh public clone the import below resolves to nothing, and the principles are summarised in the README section "Design principles and key decisions":
 
 @.specify/memory/constitution.md
 
 ## Workflow (Spec Kit)
 
-Each remaining block of [docs/plan.md](docs/plan.md) is one feature: `/speckit-specify` (creates the branch and `specs/NNN-<slug>/`) → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement` → `/speckit-converge`. Add `/speckit-clarify`, `/speckit-checklist` and `/speckit-analyze` for the dictionary and variants blocks. Spec Kit replaces the global planner/PRD step in this repo. Skills run `.specify/scripts/python/` through `.venv`, so `uv sync` first on a fresh clone.
+Each remaining block of `docs/plan.md` (local) is one feature: `/speckit-specify` (creates the branch and `specs/NNN-<slug>/`) → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement` → `/speckit-converge`. Add `/speckit-clarify`, `/speckit-checklist` and `/speckit-analyze` for the dictionary and variants blocks. Spec Kit replaces the global planner/PRD step in this repo. Skills run `.specify/scripts/python/` through `.venv`, so `uv sync` first on a fresh clone.
 
 ## Stack and conventions
 
