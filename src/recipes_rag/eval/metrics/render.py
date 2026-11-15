@@ -52,7 +52,7 @@ def _metric_rows(summary: Mapping[str, Any], subset: str) -> list[list[object]]:
 
 
 METRIC_HEADERS = (
-    "variant", "queries", "combined P@10 (lowertoupper)", "constraint P@10 (lowertoupper)",
+    "variant", "queries", "combined P@10 (lower to upper bound)", "constraint P@10 (lower to upper bound)",
     "violations@10 (confirmed / with unknown)", "precision on returned", "nDCG@10 (gated, ungated)",
     "retrieval gap", "returned (mean)", "short list share", "false refusals",
 )  # fmt: skip

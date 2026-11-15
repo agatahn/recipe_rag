@@ -62,7 +62,8 @@ JUDGES_NOTE = (
 ALLOWED_STRING_KEYS = frozenset(
     {
         "run_ids", "with_run_ids", "split", "fingerprint", "eval_freeze", "variant_freeze", "note", "notes",
-        "constraint_judge", "topic_judge", "variant", "variants", "query_id", "query_ids", "kind", "id",
+        "constraint_judge", "topic_judge", "decider", "llm", "variant", "variants", "query_id", "query_ids",
+        "kind", "id",
         "metric", "expected", "verdict", "population", "source", "step", "model", "price_source",
         "price_date", "low_supply_queries", "admitted", "empty_admitted", "diets", "exclude", "require",
         "session_id", "text", "environment", "direction", "label", "constraint", "subset",
@@ -325,7 +326,7 @@ def _latency_dict(
 
 def _notes(inputs: ReportInputs, low_supply: Sequence[str], preliminary: bool) -> list[str]:
     notes = [
-        "Only three `empty` queries are in the test split, so counts and shares on them are coarse.",
+        "The test split has only three `empty` queries, so counts and shares on them are coarse.",
         "Queries with supply D below "
         f"{MIN_SUPPLY} (low supply): {', '.join(low_supply) if low_supply else 'none'}.",
         "Tuning on the dev split changed only V1 parts (parser prompt, answer prompt, fusion constant, "
@@ -335,6 +336,11 @@ def _notes(inputs: ReportInputs, low_supply: Sequence[str], preliminary: bool) -
         "retried calls are included.",
         "A report is a snapshot: later runs do not change it.",
     ]
+    if inputs.split == "dev":
+        notes.append(
+            "This is a dev run: several queries ran at once, so its latency is not comparable between "
+            "variants, and the numbers are not the pre-registered test result."
+        )
     if preliminary:
         notes.append("PRELIMINARY: judging is incomplete or pairs are missing; the numbers can still change.")
     return notes
