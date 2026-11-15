@@ -41,7 +41,7 @@ from recipes_rag.eval.judges.decider import (
     QUESTION_TEMPLATE_VERSION,
 )
 from recipes_rag.eval.judges.llm import PROMPT_VERSION, reply_schema
-from recipes_rag.eval.judges.pairs import build_plan, drop_violators, read_pool
+from recipes_rag.eval.judges.pairs import build_plan, drop_violators, read_pool, read_result_rows
 from recipes_rag.eval.judges.runner import (
     LlmTask,
     RunSummary,
@@ -142,18 +142,43 @@ def _log_summary(summary: RunSummary) -> None:
         log.error("stopped on a context leak; %s judgments of this run were discarded", summary.discarded)
 
 
+def _check_results_options(args: argparse.Namespace) -> None:
+    if args.source or args.depth != DEFAULT_DEPTH or args.skip_violators or args.query or args.split:
+        raise EvalInputError(
+            "--results cannot be combined with --source, --depth, --skip-violators, --query or --split"
+        )
+
+
 def run_judging(args: argparse.Namespace, settings: Settings) -> bool:
+    if args.results:
+        _check_results_options(args)
+        from recipes_rag.eval.freeze import assert_frozen
+
+        assert_frozen(settings)  # the judges and the diet choice are the frozen ones (FR-034)
     guide = load_guide(Path(args.guide))
     dictionary = load_dictionary()
     splits = [args.split] if args.split else ["dev", "test"]
     sources = args.source or list(SOURCES)
     llm_diets = [Diet(value) for value in args.llm_diet or []]
+    if args.results:
+        _, diet_judges = read_thresholds(Path(args.thresholds))
+        llm_diets = [Diet(d) for d, judge in diet_judges.items() if judge == "llm"]
     with connect(settings) as conn:
         apply_schema(conn)
         queries = [q for q in read_queries(conn) if q.split in splits]
-        pool = read_pool(conn, splits=splits, sources=sources, depth=args.depth, query_ids=args.query or None)
+        if args.results:
+            pool = read_result_rows(conn, args.results)
+            if not pool:
+                raise EvalInputError(f"no returned recipes found for runs {args.results}")
+        else:
+            pool = read_pool(
+                conn, splits=splits, sources=sources, depth=args.depth, query_ids=args.query or None
+            )
         plan = build_plan(queries, pool, dictionary, guide, llm_diets=llm_diets)
         has_work = bool(plan.recipe_questions) if args.judge == "decider" else bool(plan.llm_tasks)
+        if not has_work and args.results:
+            log.info("no pairs to judge: the runs return no recipes for queries with questions")
+            return True
         if not has_work:
             log.info(
                 "no pairs to judge: eval.reference has no rows for splits %s and sources %s "
@@ -383,4 +408,10 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         help="grade the topic only of recipes that do not already violate their query (needs the thresholds)",
     )
     run.add_argument("--thresholds", default=str(paths.THRESHOLDS_PATH), help="stage-1 thresholds file")
+    run.add_argument(
+        "--results",
+        action="append",
+        metavar="RUN_ID",
+        help="judge every recipe the run returned (repeatable); uses the frozen judges (DP-024)",
+    )
     run.set_defaults(run=run_judging)
