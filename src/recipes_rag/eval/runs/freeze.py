@@ -19,7 +19,7 @@ from typing import Any
 from recipes_rag.config import Settings
 from recipes_rag.errors import VariantConfigError
 from recipes_rag.eval.toml_io import dump_toml
-from recipes_rag.variants.config import VariantConfig, config_fingerprint, variant_config
+from recipes_rag.variants.config import VariantConfig, config_fingerprint, variant_config, variant_fingerprint
 from recipes_rag.variants.registry import VARIANTS
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -56,6 +56,14 @@ def current_fingerprint(settings: Settings) -> str:
     return config_fingerprint(variant_config(settings))
 
 
+def current_variant_fingerprints(
+    settings: Settings, names: Sequence[str], config: VariantConfig | None = None
+) -> dict[str, str]:
+    """The per-variant fingerprints (DP-027) of the named variants under the current configuration."""
+    effective = config or variant_config(settings)
+    return {name: variant_fingerprint(effective, VARIANTS[name]) for name in names}
+
+
 def available_variants(settings: Settings) -> tuple[str, ...]:
     """Reranked variants are available only when a reranker package is configured (FR-024)."""
     has_reranker = bool(settings.reranker_model_package_arn)
@@ -63,18 +71,33 @@ def available_variants(settings: Settings) -> tuple[str, ...]:
 
 
 def find_dev_runs(
-    reports_dir: Path, fingerprint: str, variants: Sequence[str], expected_pairs: int
+    reports_dir: Path,
+    fingerprint: str,
+    variants: Sequence[str],
+    expected_pairs: int,
+    variant_fingerprints: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """The latest complete dev run per variant under `fingerprint`, from the run summaries."""
+    """The latest complete dev run per variant, from the run summaries.
+
+    A run counts for a variant when the summary's own fingerprint of that variant equals the wanted one
+    (`variant_fingerprints`, DP-027) or, for a summary that has none, when the whole-configuration
+    fingerprint equals `fingerprint`.
+    """
+    wanted = variant_fingerprints or {}
     found: dict[str, str] = {}
-    for path in sorted(reports_dir.glob("run_dev-*.json")):
+    for path in sorted(reports_dir.glob("run_dev-*.json"), key=lambda p: p.stem.rsplit("-", 1)[-1]):
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("fingerprint") != fingerprint or data.get("split") != "dev":
+        if data.get("split") != "dev":
             continue
+        own = data.get("variant_fingerprints") or {}
         for variant, counts in data.get("counts", {}).items():
+            if variant in own and variant in wanted:
+                matches = own[variant] == wanted[variant]
+            else:
+                matches = data.get("fingerprint") == fingerprint
             done = sum(n for status, n in counts.items() if status in ("ok", "refused"))
             clean = not counts.get("failed") and not counts.get("pending")
-            if variant in variants and clean and done >= expected_pairs:
+            if matches and variant in variants and clean and done >= expected_pairs:
                 found[variant] = data["run_id"]  # later files overwrite earlier ones
     return found
 
@@ -111,7 +134,8 @@ def write_variant_freeze(
     effective = config or variant_config(settings)
     fingerprint = config_fingerprint(effective)
     variants = available_variants(settings)
-    runs = find_dev_runs(reports_dir, fingerprint, variants, expected_queries)
+    own = current_variant_fingerprints(settings, variants, effective)
+    runs = find_dev_runs(reports_dir, fingerprint, variants, expected_queries, own)
     missing = [v for v in variants if v not in runs]
     if missing:
         raise VariantConfigError(
@@ -129,6 +153,7 @@ def write_variant_freeze(
         "fingerprint": fingerprint,
         "pipeline_hash": pipeline_hash(git),
         "variants": list(variants),
+        "variant_fingerprints": own,
         "config": _drop_none(json.loads(effective.canonical_json())),
         "dev_runs": dict(runs),
     }

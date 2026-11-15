@@ -45,6 +45,7 @@ class RunPlan:
     pipeline_hash: str | None
     dirty: bool
     resumed: bool
+    variant_fingerprints: Mapping[str, str] = field(default_factory=dict)  # DP-027
 
 
 @dataclass
@@ -55,6 +56,7 @@ class RunSummary:
     pipeline_hash: str | None
     dirty: bool
     counts: dict[str, dict[str, int]] = field(default_factory=dict)  # variant -> status -> n
+    variant_fingerprints: dict[str, str] = field(default_factory=dict)  # variants that ran, DP-027
     failures: list[dict[str, str]] = field(default_factory=list)
     refused_variants: dict[str, str] = field(default_factory=dict)
     stopped: str | None = None
@@ -93,6 +95,7 @@ def plan_run(
     query_ids: Sequence[str] = (),
     concurrency: int | None = None,
     now: datetime | None = None,
+    variant_fingerprints: Mapping[str, str] | None = None,
 ) -> RunPlan:
     if split not in ("dev", "test"):
         raise EvalInputError(f"unknown split {split!r}")
@@ -149,6 +152,7 @@ def plan_run(
         pipeline_hash=pipeline_hash,
         dirty=dirty,
         resumed=resume is not None,
+        variant_fingerprints=dict(variant_fingerprints or {}),
     )
 
 
@@ -169,6 +173,11 @@ def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
         pipeline_hash=plan.pipeline_hash,
         dirty=plan.dirty,
         refused_variants=dict(plan.refused),
+        variant_fingerprints={
+            name: plan.variant_fingerprints[name]
+            for name in plan.variants
+            if name in plan.variant_fingerprints
+        },
     )
     tally: dict[str, Counter[str]] = {name: Counter() for name in plan.variants}
     lock = threading.Lock()

@@ -77,6 +77,7 @@ def run_command(
         args.split, names, settings, queries=queries, fingerprint=fingerprint, pipeline_hash=tree,
         git_sha=git(["rev-parse", "--short", "HEAD"]).strip(), dirty=dirty, resume=args.resume,
         stored=stored, query_ids=args.query or (), concurrency=args.concurrency,
+        variant_fingerprints=variant_freeze.current_variant_fingerprints(settings, names),
     )  # fmt: skip
     for name, reason in plan.refused.items():
         log.warning("%s is refused: %s", name, reason)

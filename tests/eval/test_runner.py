@@ -211,5 +211,19 @@ def test_the_summary_is_written_with_the_contract_fields(settings, calls: Calls,
     assert "v1" in data["refused_variants"]
 
 
+def test_the_summary_records_the_fingerprint_of_each_variant_that_ran(
+    settings, calls: Calls, tmp_path: Path
+) -> None:
+    own = {"v0_bge": "b" * 64, "v1_no_rerank": "n" * 64, "v0_titan": "t" * 64}
+    summary = execute(
+        plan(settings, variants=("v0_bge", "v1_no_rerank"), variant_fingerprints=own), DEPS, calls.sink
+    )
+    data = json.loads(write_summary(summary, tmp_path).read_text(encoding="utf-8"))
+    assert data["variant_fingerprints"] == {
+        "v0_bge": "b" * 64,
+        "v1_no_rerank": "n" * 64,
+    }  # only those that ran
+
+
 def test_modelcallerror_type_is_a_pipeline_concern_not_the_runners() -> None:
     assert issubclass(ModelCallError, Exception)  # failures arrive as error traces, never as exceptions
