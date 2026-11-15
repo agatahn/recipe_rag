@@ -10,3 +10,8 @@ __pycache__/
 
 # summaries of dev runs stay local; only test-run summaries are committed (spec 004, FR-043a)
 results/dev-*
+
+# local-only project documents (kept out of the public repo and its history)
+/docs/
+/specs/
+/.claude/skills/
