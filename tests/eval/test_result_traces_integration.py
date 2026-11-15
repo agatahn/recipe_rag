@@ -13,10 +13,8 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def conn(pg_conn: psycopg.Connection) -> psycopg.Connection:
-    pg_conn.execute("DELETE FROM eval.result_traces")
-    pg_conn.execute("DELETE FROM eval.results")
+    pg_conn.execute("TRUNCATE eval.queries CASCADE")  # also clears what refers to it, left by other tests
     pg_conn.execute("DELETE FROM llm_calls")
-    pg_conn.execute("DELETE FROM eval.queries")
     pg_conn.execute(
         "INSERT INTO eval.queries (query_id, text, kind, split, topic_kind, constraints, candidate_count,"
         " template_id, status) VALUES ('dev-feasible-01', 'soup', 'feasible', 'dev', 'concrete', '{}', 5,"
