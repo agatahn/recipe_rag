@@ -15,7 +15,7 @@ from recipes_rag.errors import EvalInputError
 from recipes_rag.eval import cli
 from recipes_rag.eval.guide import Guide, load_guide
 from recipes_rag.eval.judges import commands
-from recipes_rag.eval.judges.pairs import TOPIC_SOURCES, PoolRow, build_plan
+from recipes_rag.eval.judges.pairs import TOPIC_SOURCES, PoolRow, build_plan, without_contradictions
 
 
 @pytest.fixture
@@ -89,3 +89,15 @@ def test_the_results_option_is_repeatable() -> None:
     )
     assert isinstance(args, argparse.Namespace)
     assert args.results == ["dev-a", "dev-b"]
+
+
+def test_returned_recipes_of_contradiction_queries_are_not_judged() -> None:
+    queries = [
+        _query("dev-feasible-01"),
+        _query("dev-contradiction-01", kind="contradiction").model_copy(update={"candidate_count": None}),
+        _query("dev-empty-01", kind="empty"),
+    ]
+    rows = [PoolRow(q.query_id, "results", n) for n, q in enumerate(queries, 1)]
+    kept, skipped = without_contradictions(rows, queries)
+    assert [r.query_id for r in kept] == ["dev-feasible-01", "dev-empty-01"]
+    assert skipped == 1

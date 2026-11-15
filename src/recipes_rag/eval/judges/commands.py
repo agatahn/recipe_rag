@@ -41,7 +41,13 @@ from recipes_rag.eval.judges.decider import (
     QUESTION_TEMPLATE_VERSION,
 )
 from recipes_rag.eval.judges.llm import PROMPT_VERSION, reply_schema
-from recipes_rag.eval.judges.pairs import build_plan, drop_violators, read_pool, read_result_rows
+from recipes_rag.eval.judges.pairs import (
+    build_plan,
+    drop_violators,
+    read_pool,
+    read_result_rows,
+    without_contradictions,
+)
 from recipes_rag.eval.judges.runner import (
     LlmTask,
     RunSummary,
@@ -167,7 +173,11 @@ def run_judging(args: argparse.Namespace, settings: Settings) -> bool:
         apply_schema(conn)
         queries = [q for q in read_queries(conn) if q.split in splits]
         if args.results:
-            pool = read_result_rows(conn, args.results)
+            pool, skipped = without_contradictions(read_result_rows(conn, args.results), queries)
+            if skipped:
+                log.info(
+                    "skipped %d returned recipes of contradiction queries: only a refusal is correct", skipped
+                )
             if not pool:
                 raise EvalInputError(f"no returned recipes found for runs {args.results}")
         else:

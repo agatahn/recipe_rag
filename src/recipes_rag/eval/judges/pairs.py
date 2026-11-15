@@ -94,6 +94,19 @@ def read_result_rows(conn: Connection, run_ids: Sequence[str]) -> list[PoolRow]:
     return unique
 
 
+def without_contradictions(
+    rows: Sequence[PoolRow], queries: Sequence[EvalQuery]
+) -> tuple[list[PoolRow], int]:
+    """Drop the rows of `contradiction` queries; returns the rest and how many were dropped.
+
+    No recipe can satisfy such a query, so only a refusal is correct and no metric reads a judgment of
+    what it returned. Their ingredients also need not be in the annotation guide.
+    """
+    contradictory = {q.query_id for q in queries if q.kind == "contradiction"}
+    kept = [r for r in rows if r.query_id not in contradictory]
+    return kept, len(rows) - len(kept)
+
+
 def _entries(names: Sequence[str], dictionary: Dictionary) -> list[str]:
     return sorted({e for e in (resolve_name(n, dictionary) for n in names) if e is not None})
 
