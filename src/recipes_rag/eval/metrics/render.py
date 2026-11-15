@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from recipes_rag.eval.metrics import render_help as help_text
 from recipes_rag.eval.metrics.precision import SUBSETS
 
 if TYPE_CHECKING:
@@ -73,12 +74,14 @@ def render_summary(summary: Mapping[str, Any]) -> str:
     lines += [f"- {note}" for note in summary["notes"]]
     lines.append("")
     counts = summary["subsets"]
-    lines += ["## Query counts", ""]
-    lines += _table(list(counts), [list(counts.values())])
+    lines += [f"## {help_text.GLOSSARY_TITLE}", "", *help_text.GLOSSARY, ""]
+    lines += ["## Query counts", "", help_text.QUERY_COUNTS, ""]
+    kinds = [name for name in (*SUBSETS, "empty", "contradiction") if name in counts]
+    lines += _table(kinds, [[counts[name] for name in kinds]])
     for subset in SUBSETS:
-        lines += [f"## Metrics: {subset} ({counts[subset]} queries)", ""]
+        lines += [f"## Metrics: {subset} ({counts[subset]} queries)", "", help_text.METRICS_SUBSET, ""]
         lines += _table(METRIC_HEADERS, _metric_rows(summary, subset))
-    lines += ["## Comparisons", ""]
+    lines += ["## Comparisons", "", help_text.COMPARISONS, ""]
     rows = []
     for c in summary["comparisons"]:
         for bound, b in c["bounds"].items():
@@ -99,7 +102,7 @@ def render_summary(summary: Mapping[str, Any]) -> str:
     lines += _table(
         ("comparison", "bound", "verdict", "mean diff", "95% interval", "p", "p Holm", "SD paired"), rows
     )
-    lines += ["## Unknown shares (returned recipes)", ""]
+    lines += ["## Unknown shares (returned recipes)", "", help_text.UNKNOWN_SHARES, ""]
     rows = []
     for variant, blocks in summary["unknown_shares"].items():
         for scope, b in blocks.items():
@@ -109,7 +112,7 @@ def render_summary(summary: Mapping[str, Any]) -> str:
     lines += _table(
         ("variant", "scope", "returned", "constraint unknown", "constraint sources", "topic sources"), rows
     )
-    lines += ["## Refusals and filter integrity", ""]
+    lines += ["## Refusals and filter integrity", "", help_text.REFUSALS, ""]
     rows = [
         [v, r["false_refusals"], r["empty_correct"], ", ".join(r["empty_admitted"]) or "none",
          r["contradiction_correct"], r["contradiction_missed"], summary["filter_integrity"].get(v, "n/a")]
@@ -120,7 +123,7 @@ def render_summary(summary: Mapping[str, Any]) -> str:
          "contradiction missed", "filter integrity violations"),
         rows,
     )  # fmt: skip
-    lines += ["## Parser agreement", ""]
+    lines += ["## Parser agreement", "", help_text.PARSER_AGREEMENT, ""]
     rows = []
     for v, a in summary["parser_agreement"].items():
         for kind, s in a["constraints"].items():
@@ -141,13 +144,17 @@ def render_summary(summary: Mapping[str, Any]) -> str:
     lines += [
         "## Wrongly rejected",
         "",
+        help_text.WRONGLY_REJECTED,
+        "",
         f"Mean share per query {_num(wr['mean_share'])}; pooled share {_num(wr['pooled_share'])}.",
         "",
         "## Cost (USD)",
         "",
+        help_text.COST,
+        "",
     ]
     lines += _table(("variant", "cost"), [[v, _num(c, 4)] for v, c in summary["cost"].items()])
-    lines += ["## Latency (ms)", ""]
+    lines += ["## Latency (ms)", "", help_text.LATENCY, ""]
     rows = [
         [v, step, _num(p["p50"], 0), _num(p["p95"], 0), p["n"], d["retried_calls"]]
         for v, d in summary["latency"]["variants"].items()
@@ -159,7 +166,7 @@ def render_summary(summary: Mapping[str, Any]) -> str:
         ("model", "search p50", "search p95"),
         [[m, _num(p["p50"], 1), _num(p["p95"], 1)] for m, p in vec.items()],
     )
-    lines += ["## Embedding maintenance", ""]
+    lines += ["## Embedding maintenance", "", help_text.EMBEDDING_MAINTENANCE, ""]
     lines += _table(
         ("model", "vector storage (bytes)", "documents/s", "cost (USD)"),
         [[m, _num(r["storage_bytes"]), _num(r["recipes_per_s"], 1), _num(r["cost_usd"], 2)]
@@ -169,6 +176,8 @@ def render_summary(summary: Mapping[str, Any]) -> str:
     if hosting:
         lines += [
             "## Reranker hosting (estimate)",
+            "",
+            help_text.RERANKER_HOSTING,
             "",
             f"Total {_num(hosting['total_cost_usd'], 2)} USD over {len(hosting['sessions'])} sessions; "
             f"{_num(hosting['per_reranked_query_usd'], 4)} USD per reranked query. "
