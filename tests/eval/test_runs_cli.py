@@ -85,3 +85,20 @@ def test_test_runs_reject_query_and_concurrency_with_exit_two(monkeypatch: pytes
 def test_the_freeze_check_without_a_record_exits_one(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commands.variant_freeze, "read_variant_freeze", lambda *a, **k: None)
     assert cli.main(["variants", "freeze", "--check"]) == 1
+
+
+def test_a_test_run_defaults_to_the_frozen_variants(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = {"variants": ["v0_bge", "v1_no_rerank"]}
+    monkeypatch.setattr(commands.variant_freeze, "read_variant_freeze", lambda *a, **k: record)
+    args = parse(["run", "--split", "test"])
+    assert commands._default_variants(args) == ("v0_bge", "v1_no_rerank")  # pyright: ignore[reportPrivateUsage]
+    explicit = parse(["run", "--split", "test", "--variant", "v0_titan"])
+    assert commands._default_variants(explicit) == ("v0_titan",)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_dev_run_still_defaults_to_every_variant(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        commands.variant_freeze, "read_variant_freeze", lambda *a, **k: {"variants": ["v0_bge"]}
+    )
+    names = commands._default_variants(parse(["run", "--split", "dev"]))  # pyright: ignore[reportPrivateUsage]
+    assert len(names) == 8

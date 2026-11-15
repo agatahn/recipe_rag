@@ -53,6 +53,20 @@ def _sink(settings: Settings) -> Callable[[str, str, str, PipelineResult], None]
     return sink
 
 
+def _default_variants(args: argparse.Namespace) -> tuple[str, ...]:
+    """The variants named with `--variant`; otherwise the frozen ones for a test run, all for a dev run.
+
+    A test run covers exactly the variants of the variant freeze, so the gate never refuses a default.
+    """
+    if args.variant:
+        return tuple(args.variant)
+    if args.split == "test":
+        record = variant_freeze.read_variant_freeze()
+        if record is not None:
+            return tuple(record["variants"])
+    return tuple(VARIANTS)
+
+
 def run_command(
     args: argparse.Namespace,
     settings: Settings,
@@ -62,7 +76,7 @@ def run_command(
     git: variant_freeze.GitFn = variant_freeze.default_git,
 ) -> bool:
     _, queries = files.read_queries_file(paths.QUERIES_PATH)
-    names = tuple(args.variant or VARIANTS)
+    names = _default_variants(args)
     fingerprint = variant_freeze.current_fingerprint(settings)
     tree = variant_freeze.pipeline_hash(git)
     dirty = bool(variant_freeze.dirty_paths(git))
