@@ -4,3 +4,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+
+# editor
+.vscode/
+
+# summaries of dev runs stay local; only test-run summaries are committed (spec 004, FR-043a)
+results/dev-*

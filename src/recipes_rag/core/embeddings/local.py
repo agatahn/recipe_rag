@@ -49,7 +49,7 @@ def _default_factory() -> ModelFactory:
     return SentenceTransformer  # pyright: ignore[reportReturnType]
 
 
-def _cached_revision(model_id: str) -> str | None:
+def cached_revision(model_id: str) -> str | None:
     """The Hugging Face snapshot hash the model was loaded from, read from the local cache."""
     try:
         from huggingface_hub import try_to_load_from_cache
@@ -97,6 +97,10 @@ class LocalEncoder:
 
     def encode_query(self, query: str) -> np.ndarray:
         return self._encode([self.model.query_prefix + query])[0]
+
+    def encode_query_with_tokens(self, query: str) -> tuple[np.ndarray, int | None]:
+        """Same shape as the Titan encoder's; a local model reports no billed tokens."""
+        return self.encode_query(query), None
 
     def count_truncated(self, texts: Iterable[str]) -> int:
         """Texts longer than the model's input limit, counted with its tokenizer (FR-019)."""
@@ -147,5 +151,5 @@ def local_encoder(
         raise EmbeddingError(f"cannot load {model.model_id}: {exc}") from exc
     sentence_model.max_seq_length = MAX_SEQ_LENGTH[model.key]
     batch_size = settings.bge_batch_size if model.key == "bge" else settings.qwen_batch_size
-    revision = _cached_revision(model.model_id) if factory is None else None
+    revision = cached_revision(model.model_id) if factory is None else None
     return LocalEncoder(model, sentence_model, batch_size, revision, device)

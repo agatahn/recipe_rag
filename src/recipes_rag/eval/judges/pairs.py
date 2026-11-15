@@ -21,8 +21,18 @@ from recipes_rag.eval.judges.runner import LlmTask
 from recipes_rag.eval.queries.model import EvalQuery
 from recipes_rag.eval.states import State, Thresholds, constraint_state, recipe_state
 
-# the topic judge grades the unfiltered pool and the rejected sample, never the empty-query control set
-TOPIC_SOURCES = frozenset({"pool_unfiltered", "rejected"})
+# the topic judge grades the unfiltered pool, the rejected sample and what the variants returned
+# (DP-024), never the empty-query control set
+TOPIC_SOURCES = frozenset({"pool_unfiltered", "rejected", "results"})
+RESULTS_SOURCE = "results"
+
+RESULT_ROWS_SQL = """
+    SELECT r.query_id, ids.recipe_id
+    FROM eval.results r
+    CROSS JOIN LATERAL unnest(r.recipe_ids) WITH ORDINALITY AS ids(recipe_id, position)
+    WHERE r.run_id = ANY(%(run_ids)s)
+    ORDER BY r.query_id, r.run_id, r.variant, ids.position
+"""
 
 POOL_SQL = """
     SELECT r.query_id, r.source, r.recipe_id
@@ -70,6 +80,31 @@ def read_pool(
         },
     ).fetchall()
     return [PoolRow(r[0], r[1], r[2]) for r in rows]
+
+
+def read_result_rows(conn: Connection, run_ids: Sequence[str]) -> list[PoolRow]:
+    """Every recipe the runs returned, once per (query, recipe), as rows of the `results` source."""
+    rows = conn.execute(RESULT_ROWS_SQL, {"run_ids": list(run_ids)}).fetchall()
+    seen: set[tuple[str, int]] = set()
+    unique: list[PoolRow] = []
+    for query_id, recipe_id in rows:
+        if (query_id, recipe_id) not in seen:
+            seen.add((query_id, recipe_id))
+            unique.append(PoolRow(query_id, RESULTS_SOURCE, int(recipe_id)))
+    return unique
+
+
+def without_contradictions(
+    rows: Sequence[PoolRow], queries: Sequence[EvalQuery]
+) -> tuple[list[PoolRow], int]:
+    """Drop the rows of `contradiction` queries; returns the rest and how many were dropped.
+
+    No recipe can satisfy such a query, so only a refusal is correct and no metric reads a judgment of
+    what it returned. Their ingredients also need not be in the annotation guide.
+    """
+    contradictory = {q.query_id for q in queries if q.kind == "contradiction"}
+    kept = [r for r in rows if r.query_id not in contradictory]
+    return kept, len(rows) - len(kept)
 
 
 def _entries(names: Sequence[str], dictionary: Dictionary) -> list[str]:

@@ -163,3 +163,37 @@ CREATE TABLE IF NOT EXISTS eval.results (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (run_id, query_id, variant)
 );
+
+-- block 5: reranker endpoint sessions (system; written by core/rerank/endpoint.py, DP-023, DP-026)
+CREATE TABLE IF NOT EXISTS reranker_sessions (
+    session_id        text PRIMARY KEY,
+    endpoint_name     text NOT NULL,
+    instance_type     text NOT NULL,
+    model_package_arn text NOT NULL,
+    state             text NOT NULL CHECK (state IN ('creating', 'in_service', 'failed', 'deleted')),
+    closed_by         text CHECK (closed_by IN ('session', 'cleanup', 'time_limit', 'idle_limit')),
+    owner             text NOT NULL,                       -- host:pid of the owner process
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    in_service_at     timestamptz,
+    heartbeat_at      timestamptz NOT NULL DEFAULT now(), -- the owner writes it at least every 60 s
+    last_call_at      timestamptz,                         -- last rerank call (idle limit)
+    deleted_at        timestamptz,
+    uptime_s          int,
+    cost_usd          numeric(10, 4),
+    rerank_calls      int NOT NULL DEFAULT 0,
+    run_ids           text[] NOT NULL DEFAULT '{}',
+    CHECK ((state = 'deleted') = (deleted_at IS NOT NULL))
+);
+
+-- block 5: per-result traces (evaluation; written by the eval runner from the system's trace)
+CREATE TABLE IF NOT EXISTS eval.result_traces (
+    run_id     text NOT NULL,
+    query_id   text NOT NULL REFERENCES eval.queries (query_id),
+    variant    text NOT NULL,
+    trace      jsonb NOT NULL,   -- parse, mapping, ranking inputs, conflicts, refusal, candidates, rerank
+    timings_ms jsonb NOT NULL,   -- {total, embed, parse, search, rerank, answer}
+    error      text,             -- set when the query failed after retries (no eval.results row)
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (run_id, query_id, variant)
+);
+CREATE INDEX IF NOT EXISTS result_traces_run_idx ON eval.result_traces (run_id, variant);

@@ -68,3 +68,32 @@ class JudgeCallError(RecipesRagError):
 
 class FreezeError(RecipesRagError):
     """An input of the frozen evaluation set changed after the freeze, or a freeze is not allowed."""
+
+
+class ParserError(RecipesRagError):
+    """The query parser's reply is invalid after the allowed retry; the query fails for that variant."""
+
+
+class ModelCallError(RecipesRagError):
+    """A model call failed permanently or kept failing after the allowed retries; the query fails."""
+
+
+class RerankerError(RecipesRagError):
+    """A rerank call failed after the allowed retries."""
+
+
+class RerankerUnavailableError(RerankerError):
+    """The reranker cannot be used: no instance quota, no model subscription, no usable execution role,
+    the budget would be exceeded, or the endpoint failed or timed out (FR-023, FR-023b)."""
+
+
+class VariantConfigError(RecipesRagError):
+    """The test-run gate failed or the variant freeze record does not match the configuration."""
+
+
+class PreflightError(RecipesRagError):
+    """A pre-flight item failed before a run (credentials, model availability, database); names it."""
+
+
+class CredentialsExpiredError(RecipesRagError):
+    """The AWS login expired during a run; the run stops cleanly and can be resumed (FR-023a)."""

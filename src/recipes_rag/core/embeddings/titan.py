@@ -22,6 +22,7 @@ from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait
 from tenacity.wait import wait_base
 
 from recipes_rag.config import Settings
+from recipes_rag.core.bedrock import call_with_retries
 from recipes_rag.core.embeddings.models import (
     TITAN,
     EmbeddingFailure,
@@ -92,28 +93,32 @@ class TitanEncoder:
     def device(self) -> str:
         return "bedrock"
 
-    def _invoke(self, text: str) -> tuple[np.ndarray, int]:
+    def _invoke_raw(self, text: str) -> tuple[np.ndarray, int]:
+        """One request; errors are left as botocore raised them for the caller to classify."""
         request = {
             "inputText": text,
             "dimensions": self.model.dimension,
             "normalize": True,
             "embeddingTypes": ["float"],
         }
+        response = self.client.invoke_model(
+            modelId=self.model_id,
+            body=json.dumps(request),
+            contentType="application/json",
+            accept="application/json",
+        )
+        payload: dict[str, Any] = json.loads(response["body"].read())
+        return np.asarray(payload["embedding"], dtype=np.float32), int(payload["inputTextTokenCount"])
+
+    def _invoke(self, text: str) -> tuple[np.ndarray, int]:
         try:
-            response = self.client.invoke_model(
-                modelId=self.model_id,
-                body=json.dumps(request),
-                contentType="application/json",
-                accept="application/json",
-            )
+            return self._invoke_raw(text)
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") in RETRYABLE_CODES:
                 raise _TransientError(_reason(exc)) from exc
             raise
         except NETWORK_ERRORS as exc:
             raise _TransientError(f"{type(exc).__name__}: {exc}") from exc
-        payload: dict[str, Any] = json.loads(response["body"].read())
-        return np.asarray(payload["embedding"], dtype=np.float32), int(payload["inputTextTokenCount"])
 
     def _invoke_with_retries(self, text: str) -> tuple[np.ndarray, int]:
         retrying = Retrying(
@@ -154,6 +159,16 @@ class TitanEncoder:
     def encode_query(self, query: str) -> np.ndarray:
         vector, _ = self._invoke_with_retries(self.model.query_prefix + query)
         return vector
+
+    def encode_query_with_tokens(self, query: str) -> tuple[np.ndarray, int | None]:
+        """The query vector and the input tokens Titan billed, for the `embed` call record (FR-004).
+
+        Uses the shared Bedrock helper, so an expired login or a missing model access surfaces as the
+        system's own errors and a throttled call is retried.
+        """
+        text = self.model.query_prefix + query
+        outcome = call_with_retries(lambda: self._invoke_raw(text), what="titan embedding", wait=self.wait)
+        return outcome.value
 
 
 def _make_client(settings: Settings) -> BedrockRuntimeClient:

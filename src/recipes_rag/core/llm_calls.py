@@ -6,13 +6,14 @@ about the evaluation schema (constitution I).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
 from psycopg import Connection
 
-BACKENDS = frozenset({"bedrock", "claude_code", "local"})
+BACKENDS = frozenset({"bedrock", "claude_code", "local", "sagemaker"})
 STATUSES = frozenset({"ok", "error"})
 
 INSERT_CALL = (
@@ -29,7 +30,7 @@ class ModelCall:
     variant: str  # v0_titan, ..., v1_oracle, judge:llm
     step: str  # embed, parse, rerank, answer, judge_topic, judge_constraint
     model: str
-    backend: str  # bedrock | claude_code | local
+    backend: str  # bedrock | claude_code | local | sagemaker
     tokens_in: int | None
     tokens_out: int | None
     latency_ms: int | None
@@ -73,3 +74,8 @@ def record_call(conn: Connection, call: ModelCall) -> None:
             call.status,
         ),
     )
+
+
+# How pipeline steps report a model call: the caller wires it to `record_call` on a connection, or to
+# a list in tests. Steps never open their own database connections.
+type CallRecorder = Callable[[ModelCall], None]

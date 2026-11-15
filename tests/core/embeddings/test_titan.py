@@ -218,3 +218,24 @@ def test_cost() -> None:
     assert PRICE_SOURCE == "AWS Price List 2026-11-07, eu-north-1 on-demand"
     assert cost_usd(12_000_000) == pytest.approx(0.252)
     assert cost_usd(0) == 0.0
+
+
+def test_encode_query_with_tokens_returns_vector_and_token_count(settings: Settings, client) -> None:
+    with Stubber(client) as stub:
+        stub.add_response(
+            "invoke_model",
+            {"body": body(VECTOR, 7), "contentType": "application/json"},
+            expected("vegan curry"),
+        )
+        vector, tokens = encoder_with(settings, client).encode_query_with_tokens("vegan curry")
+    assert tokens == 7
+    assert vector.shape == (1024,)
+
+
+def test_encode_query_with_tokens_retries_throttling(settings: Settings, client) -> None:
+    with Stubber(client) as stub:
+        stub.add_client_error("invoke_model", service_error_code="ThrottlingException", http_status_code=429)
+        stub.add_response("invoke_model", {"body": body(VECTOR, 4), "contentType": "application/json"})
+        _, tokens = encoder_with(settings, client).encode_query_with_tokens("soup")
+        stub.assert_no_pending_responses()
+    assert tokens == 4

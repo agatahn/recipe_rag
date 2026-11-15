@@ -1,4 +1,4 @@
-"""`recipes-eval report`: write the set report `data/eval/reports/set.md` (FR-040)."""
+"""`recipes-eval report`: the set report `data/eval/reports/set.md` (FR-040), and `report results`."""
 
 from __future__ import annotations
 
@@ -31,3 +31,9 @@ def run_report(args: argparse.Namespace, settings: Settings) -> bool:
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:  # pyright: ignore[reportPrivateUsage]
     parser = subparsers.add_parser("report", help="write the set report (all queries and summary counts)")
     parser.set_defaults(run=run_report)
+    sub = parser.add_subparsers(
+        dest="report_command", metavar="WHAT"
+    )  # optional: no WHAT writes the set report
+    from recipes_rag.eval.metrics.commands import register_results
+
+    register_results(sub)

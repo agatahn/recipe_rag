@@ -12,7 +12,7 @@ The question is how much constraint precision comes from the pipeline design rat
 embedding model. Design and decisions: [docs/plan.md](docs/plan.md) and
 [docs/decisions.md](docs/decisions.md) (in Polish); feature specs in [specs/](specs/).
 
-> Status: the index (plan block 3) is in place. Evaluation, variants and results come next.
+> Status: the index (block 3), the evaluation set (block 4) and the first results of V0 and V1 without the reranker (block 5) are in place. The reranked variants, and with them the pre-registered comparisons G1 and G2, are still to do.
 
 ## Data and licensing
 
@@ -92,6 +92,60 @@ Titan is billed at 0.021 USD per million input tokens in eu-north-1 (on-demand, 
 2026-11-07; [DP-016](docs/decisions.md)). Its wall-clock time reflects the account's on-demand rate
 limit (about 1.4 recipes/s, throttled above a few requests per second), not the model's speed. The longest recipe is 2 504 Titan tokens, well under its 8 192 limit.
 
+## Variants
+
+The eight variants are switches over one code path (`core/pipeline.py`); a control variant turns off or
+replaces exactly one step of V1 (specification: [specs/004-variants-first-results](specs/004-variants-first-results/spec.md);
+decisions DP-023 to DP-026 in [docs/decisions.md](docs/decisions.md), in Polish).
+
+| Variant | Parser | SQL filter | Full text | Reranker | Notes |
+|---|---|---|---|---|---|
+| `v0_bge`, `v0_titan`, `v0_qwen` | no | no | no | no | raw query, cosine over one embedding |
+| `v1` | yes | yes | yes | yes | the full pipeline, Titan embeddings |
+| `v1_no_rerank` | yes | yes | yes | no | fused order |
+| `v1_no_fts` | yes | yes | no | yes | vector channel only |
+| `v1_no_filter` | yes | no | yes | yes | same constraints, not applied |
+| `v1_oracle` | no (ideal constraints) | yes | yes | yes | upper bound for the parser |
+
+Every variant returns `{recipe_ids (at most 10), answer, status: ok | refused}`. A request whose
+required ingredient violates a requested diet or equals an excluded one is refused by code, before any
+search, without a model call. All embedding models receive the same recipe text; the query and document
+prefixes are fixed constants in `core/embeddings/`. V1 filters only on dictionary entries: an ingredient
+outside the dictionary is a soft ranking signal, never a filter.
+
+**Region and hosting.** Everything runs in eu-north-1. Titan embeddings and every Claude call of the system
+go through Amazon Bedrock. Bedrock offers no reranker in that Region, so the reranker is the same Cohere
+Rerank 3.5 on a SageMaker real-time endpoint that exists only for a measurement session and is deleted
+afterwards (DP-023). The reranked variants (`v1`, `v1_no_fts`, `v1_no_filter`, `v1_oracle`) run only when a
+reranker package is configured; until then the comparisons G1 and G2 stay pending.
+
+**Run it.**
+
+```
+uv run recipes-search "vegan curry without peanuts" --variant v1_no_rerank
+uv run recipes-eval run --split dev                      # dev queries, several at once
+uv run recipes-eval variants freeze --reason "first variant freeze"   # then commit and tag
+uv run recipes-eval run --split test                     # needs the freeze; one query at a time
+uv run recipes-eval judge run --judge decider --results RUN_ID        # then --judge llm
+uv run recipes-eval report results --run RUN_ID          # full report in data/, summary in results/
+```
+
+The summary in `results/` holds metrics, intervals and ids only, never a title, ingredient line or
+direction, and a test fails if it does. Recomputing a report from the same results and judgments gives
+identical numbers.
+
+**What the numbers do and do not show.**
+
+- The judges were validated on about 40 hand-labelled recipes; every metric is given at a lower bound
+  (an unknown judgment counts as wrong) and an upper bound (it counts as right), with the share of
+  unknowns by source.
+- Nine of the 40 test queries have low supply (fewer than 10 relevant recipes in the judged pools).
+- Only three `empty` queries are in the test split, so numbers on them are coarse.
+- Only V1 has parts that were tuned on the dev split (prompts, fusion constant, depths); V0 has none, and
+  the report gives the number of dev runs made before the variant freeze.
+- Latency is measured on the author's laptop with a local database, so it is a comparison between
+  variants, not a production figure.
+
 ## Evaluation
 
 Block 4 builds the evaluation set and the judges that every pipeline variant is later measured with
@@ -135,4 +189,19 @@ guarantee.
 
 ## Results
 
-Coming with plan blocks 4–10.
+First results on the frozen test set (run `test-ee37d755-a0b0d77d`, 40 feasible queries, 10 recipes per
+query, judged by the stage-1 judges; full tables and intervals in
+[results/test-ee37d755-a0b0d77d.md](results/test-ee37d755-a0b0d77d.md)). Strict combined P@10 counts a
+recipe only if it satisfies every constraint and is on topic; the range runs from "an unknown judgment is
+wrong" to "an unknown judgment is right".
+
+| Variant | Strict combined P@10 | Confirmed violations in the top 10 |
+|---|---|---|
+| `v0_bge` | 0.28 to 0.30 | 4.3 |
+| `v0_titan` | 0.38 to 0.40 | 4.5 |
+| `v0_qwen` | 0.40 to 0.44 | 4.0 |
+| `v1_no_rerank` | 0.63 to 0.68 | 0.8 |
+
+Read these as exploratory: the pre-registered comparisons G1 (`v1` against `v0_titan`) and G2 (`v1`
+against `v1_no_filter`) need the reranker and are reported as pending. The judges are validated on about
+40 recipes, nine queries have low supply, and only three `empty` queries are in the test set.

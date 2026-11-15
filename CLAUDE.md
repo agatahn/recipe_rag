@@ -37,6 +37,11 @@ uv run recipes-eval supply                # supply D per feasible query, flags D
 uv run recipes-eval empty-review export|import SHEET   # manual review of the empty queries
 uv run recipes-eval freeze --reason TEXT | --check     # freeze the test set (then commit and tag eval-freeze-N)
 uv run recipes-eval report                # data/eval/reports/set.md
+uv run recipes-search "vegan curry" --variant v1_no_rerank [--json]   # block 5: run one variant on one query
+uv run recipes-eval run --split dev [--variant NAME ...] [--query ID ...] [--resume RUN_ID]   # block 5: dev run (concurrent); --split test needs the variant freeze
+uv run recipes-eval variants freeze --reason TEXT | --check   # freeze the variant configuration (then commit and tag variants-freeze-N)
+uv run recipes-eval judge run --judge decider|llm --results RUN_ID   # block 5: judge what a run returned (frozen judges)
+uv run recipes-eval report results --run RUN_ID [--with RUN_ID] [--allow-incomplete]   # block 5: metrics report; summary in results/
 ```
 
 Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here and skips `.specify/` (Spec Kit's own scripts).
@@ -48,16 +53,18 @@ Kaggle credentials, `AWS_PROFILE` and `RECIPES_RAG_*` overrides go in `.env` (se
 - `src/recipes_rag/data/`: download, stratified sampling, stats; entry point `prepare.py`
 - `src/recipes_rag/dictionary/`: the ingredient dictionary (`data/ingredients.toml`, the only place for diet rules), loader, matcher, tagging, directions measurement; entry points `tag.py`, `measure_directions.py`
 - `src/recipes_rag/config.py`: pydantic-settings `Settings` / `get_settings()`; `db.py`: `connect`, `apply_schema`, `connect_pool` (registers pgvector)
-- `src/recipes_rag/core/`: logic shared by variants and the MCP server: `contradictions.py` (`find_conflicts`), `embeddings/` (model registry with fixed prefixes, `build_text`, local and Titan encoders), `llm_calls.py` (cost and latency records), `topics.py` with `data/topics.toml` (the query topic list)
+- `src/recipes_rag/core/`: logic shared by variants and the MCP server: `contradictions.py` (`find_conflicts`), `embeddings/` (model registry with fixed prefixes, `build_text`, local and Titan encoders), `llm_calls.py` (cost and latency records), `topics.py` with `data/topics.toml` (the query topic list), `bedrock.py` (retrying Bedrock calls), `query_text.py` (hard constraints and ranking inputs), `parser.py`, `search.py` (vector and hybrid SQL), `answer.py`, `pipeline.py` (`run_query`, one code path for every variant), `rerank/` (Cohere on SageMaker client; the endpoint lifecycle and the `reranker up|status|cleanup` commands are deferred, DP-023) and `data/prompts/` (versioned parser and answer prompts)
+- `src/recipes_rag/variants/`: the eight variants as switches (`registry.py`), their configuration fingerprint, dependency wiring and the `recipes-search` CLI
+- `results/`: committed metrics-only summaries of test runs (no recipe text); written by `recipes-eval report results`
 - `src/recipes_rag/index/`: loader, vector store, resumable embedding job, run records; entry points `load_index.py`, `embed.py`
 - `sql/schema.sql`: idempotent schema; `docker-compose.yml`: the pinned database image (tests read it from there)
-- `src/recipes_rag/eval/`: block 4, evaluation only (never imported by `dictionary/ core/ index/ data/`): ground truth, queries, pools, judges (`judges/`: Decider, Claude Code and Bedrock backends, cache, runner), stage-1 validation (`validation/`), supply, empty review, freeze and report; version-controlled inputs in `eval/data/` (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`, `templates.toml`); entry point `recipes-eval` (`cli.py`)
+- `src/recipes_rag/eval/`: block 4, evaluation only (never imported by `dictionary/ core/ index/ data/`): ground truth, queries, pools, judges (`judges/`: Decider, Claude Code and Bedrock backends, cache, runner), stage-1 validation (`validation/`), supply, empty review, freeze and report; version-controlled inputs in `eval/data/` (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`, `templates.toml`); entry point `recipes-eval` (`cli.py`); block 5 adds `runs/` (runner, variant freeze, pre-flight, `run` and `variants freeze`) and `metrics/` (states, precision, nDCG, parser agreement, bootstrap, costs, report)
 - `tests/` mirrors `src/recipes_rag/`
 - `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/` (incl. `embedding_runs.jsonl`, `embeddings.md`), `labels/` (hand-labelled direction roles, local only), `eval/` (review `sheets/` and `reports/` of block 4, local only)
 - `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block
 - `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills
 
-Planned packages (see plan, section 9): `variants/`, `mcp_server.py`; `core/` grows with the pipeline.
+Planned packages (see plan, section 9): `mcp_server.py`.
 
 ## Constitution
 
