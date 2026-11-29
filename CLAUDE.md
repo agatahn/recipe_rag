@@ -1,11 +1,11 @@
 # CLAUDE.md
 
-RAG over recipes with hard constraints (diets, excluded/required ingredients). The goal is a public repo comparing two pipeline variants (V0 vector baseline, V1 hybrid with SQL filters + rerank, plus V1 control variants) on the same corpus and query set. A V2 agent is deferred (decision DP-008). Full plan and design decisions (DP-xxx): `docs/plan.md` and `docs/decisions.md`. These and `specs/` are the author's local working documents, not part of the public repository (gitignored); the public summary is the README section "Design principles and key decisions".
+RAG over recipes with hard constraints (diets, excluded/required ingredients). The goal is a public repo comparing two pipeline variants (V0 vector baseline, V1 hybrid with SQL filters + rerank, plus V1 control variants) on the same corpus and query set. A V2 agent is deferred (decision DP-008). Full plan and design decisions (DP-xxx): `docs/plan.md` and `docs/decisions.md`. These, `docs/features/`, `specs/` and the agent harness in `.claude/` are the author's local working documents, not part of the public repository (gitignored); the public summary is the README section "Design principles and key decisions".
 
 ## Language
 
-- **Everything code-related is in English**: identifiers (variables, functions, classes, modules), docstrings, comments, log messages, exception messages, CLI help text, test names, SQL comments, config files, generated reports, commit messages, Spec Kit artifacts in `specs/`.
-- Conversation with the user and project documents in `docs/` are in Polish.
+- **Everything code-related is in English**: identifiers (variables, functions, classes, modules), docstrings, comments, log messages, exception messages, CLI help text, test names, SQL comments, config files, generated reports, commit messages, feature artifacts in `docs/features/` and `specs/`, `docs/constitution.md`, `docs/architecture.md`.
+- Conversation with the user and the other project documents in `docs/` are in Polish.
 
 ## Commits
 
@@ -44,7 +44,7 @@ uv run recipes-eval judge run --judge decider|llm --results RUN_ID   # block 5: 
 uv run recipes-eval report results --run RUN_ID [--with RUN_ID] [--allow-incomplete]   # block 5: metrics report; summary in results/
 ```
 
-Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here and skips `.specify/` (Spec Kit's own scripts).
+Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here. Local hooks run ruff on every edited `.py` file and pyright plus pytest at the end of a turn when Python changed.
 
 Kaggle credentials, `AWS_PROFILE` and `RECIPES_RAG_*` overrides go in `.env` (see `.env.example`). Use `127.0.0.1`, not `localhost`, in database URLs: on Windows `localhost` tries IPv6 first and every connection waits for the timeout.
 
@@ -61,8 +61,9 @@ Kaggle credentials, `AWS_PROFILE` and `RECIPES_RAG_*` overrides go in `.env` (se
 - `src/recipes_rag/eval/`: block 4, evaluation only (never imported by `dictionary/ core/ index/ data/`): ground truth, queries, pools, judges (`judges/`: Decider, Claude Code and Bedrock backends, cache, runner), stage-1 validation (`validation/`), supply, empty review, freeze and report; version-controlled inputs in `eval/data/` (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`, `templates.toml`); entry point `recipes-eval` (`cli.py`); block 5 adds `runs/` (runner, variant freeze, pre-flight, `run` and `variants freeze`) and `metrics/` (states, precision, nDCG, parser agreement, bootstrap, costs, report)
 - `tests/` mirrors `src/recipes_rag/`
 - `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/` (incl. `embedding_runs.jsonl`, `embeddings.md`), `labels/` (hand-labelled direction roles, local only), `eval/` (review `sheets/` and `reports/` of block 4, local only)
-- `specs/NNN-<slug>/`: Spec Kit feature artifacts, one per plan block (local only, gitignored)
-- `.specify/`: Spec Kit templates, scripts and the constitution; `.claude/skills/speckit-*`: its skills (local only, gitignored)
+- `docs/features/NNN-<slug>/`: harness feature artifacts, one per plan block from block 6 on (005, ...); `specs/001`–`004`: the earlier Spec Kit features, a frozen record (all local only, gitignored)
+- `docs/constitution.md`, `docs/architecture.md` (the system map): local only
+- `.claude/`: the agent harness: `harness/` (conventions, templates), `skills/`, `agents/`, `hooks/`, `settings.json` (local only, gitignored)
 
 Planned packages (see plan, section 9): `mcp_server.py`.
 
@@ -70,11 +71,11 @@ Planned packages (see plan, section 9): `mcp_server.py`.
 
 Non-negotiable design rules, data licensing and the development workflow live in the constitution; it takes precedence over the rest of this file. The file is local only (gitignored); in a fresh public clone the import below resolves to nothing, and the principles are summarised in the README section "Design principles and key decisions":
 
-@.specify/memory/constitution.md
+@docs/constitution.md
 
-## Workflow (Spec Kit)
+## Workflow (agent harness)
 
-Each remaining block of `docs/plan.md` (local) is one feature: `/speckit-specify` (creates the branch and `specs/NNN-<slug>/`) → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement` → `/speckit-converge`. Add `/speckit-clarify`, `/speckit-checklist` and `/speckit-analyze` for the dictionary and variants blocks. Spec Kit replaces the global planner/PRD step in this repo. Skills run `.specify/scripts/python/` through `.venv`, so `uv sync` first on a fresh clone.
+Each remaining block of `docs/plan.md` (local) is one feature in `docs/features/NNN-<slug>/` on branch `feat/NNN-<slug>`, one stage per fresh session: `/discover` → `/design` (or `/design-ai` for retrieval, ranking, prompts, models, judges, metrics) → `/spec` → `/plan` → `/build` → `/verify` (per work package, then `/verify FEATURE`). Small changes take the quick track: plan mode, tests first, one `code-reviewer` pass, no feature files. Rules, IDs and templates: `.claude/harness/conventions.md`. The harness replaces the global planner/PRD/TDD agent workflow in this repo (DP-028).
 
 ## Stack and conventions
 

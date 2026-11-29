@@ -63,8 +63,6 @@ markers = [
 line-length = 110
 target-version = "py312"
 src = ["src", "tests"]
-# Spec Kit owns these scripts; they are not project code.
-extend-exclude = [".specify"]
 
 [tool.ruff.lint]
 select = [

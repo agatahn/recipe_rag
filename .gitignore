@@ -14,5 +14,5 @@ results/dev-*
 # local-only project documents (kept out of the public repo and its history)
 /docs/
 /specs/
-/.claude/skills/
-/.specify/
+# the agent harness (skills, agents, hooks, settings) is local tooling, not project code
+/.claude/
