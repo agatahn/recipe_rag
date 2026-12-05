@@ -13,7 +13,7 @@ from recipes_rag.core.embeddings.models import EmbeddingModel
 from recipes_rag.core.llm_calls import ModelCall
 from recipes_rag.core.parser import ParsedQuery
 from recipes_rag.core.pipeline import PipelineDeps
-from recipes_rag.core.rerank import RerankResult
+from recipes_rag.core.rerank import RerankOutcome, RerankResult
 from recipes_rag.core.search import RecipeDoc, SearchHit
 from recipes_rag.core.topics import load_topics
 from recipes_rag.dictionary import Dictionary, Diet
@@ -62,10 +62,11 @@ class Reranker:
     def __init__(self) -> None:
         self.calls: list[tuple[str, list[int], int]] = []
 
-    def rerank(self, query, docs, top_n, *, run_id, query_id, variant) -> list[RerankResult]:
+    def rerank(self, query, docs, top_n, *, run_id, query_id, variant) -> RerankOutcome:
         self.calls.append((query, [i for i, _ in docs], top_n))
         ranked = sorted(docs, key=lambda d: d[0])  # a visible reordering: ascending id
-        return [RerankResult(i, 1 - n / 100) for n, (i, _) in enumerate(ranked[:top_n])]
+        results = tuple(RerankResult(i, 1 - n / 100) for n, (i, _) in enumerate(ranked[:top_n]))
+        return RerankOutcome(results=results, truncated=0)
 
 
 class Answerer:

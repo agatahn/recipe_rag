@@ -17,7 +17,6 @@ from recipes_rag.core.embeddings.titan import titan_encoder
 from recipes_rag.core.llm_calls import ModelCall, record_call
 from recipes_rag.core.parser import BedrockQueryParser
 from recipes_rag.core.pipeline import PipelineDeps, QueryEncoder
-from recipes_rag.core.rerank import CohereSageMakerReranker
 from recipes_rag.core.search import PostgresSearch
 from recipes_rag.core.topics import load_topics
 from recipes_rag.db import connect_pool
@@ -65,13 +64,11 @@ class PoolRecorder:
             record_call(conn, call)
 
 
-def build_deps(
-    settings: Settings, specs: Sequence[VariantSpec], *, reranker_endpoint: str | None = None
-) -> PipelineDeps:
+def build_deps(settings: Settings, specs: Sequence[VariantSpec]) -> PipelineDeps:
     """Dependencies for the given variants; the V1 pieces are built only when a spec needs them.
 
-    A reranked variant without `reranker_endpoint` gets no reranker, and `run_query` then raises
-    `RerankerUnavailableError`, so such a variant is refused rather than run unreranked.
+    No reranker is wired yet (WP-02 adds the local one), so `run_query` raises
+    `RerankerUnavailableError` for a reranked variant: it is refused rather than run unreranked.
     """
     pool = connect_pool(settings, max_size=max(4, settings.dev_concurrency))
     recorder = PoolRecorder(pool)
@@ -88,8 +85,6 @@ def build_deps(
         parser=BedrockQueryParser(settings, topics, recorder=recorder)
         if any(spec.parse for spec in specs)
         else None,
-        reranker=CohereSageMakerReranker(settings, reranker_endpoint, recorder=recorder)
-        if reranker_endpoint and any(spec.rerank for spec in specs)
-        else None,
+        reranker=None,
         topics={t.name: t for t in topics} if v1 else None,
     )

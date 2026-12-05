@@ -116,38 +116,6 @@ def embedding_maintenance(
 
 
 @dataclass(frozen=True)
-class RerankerSessionRow:
-    session_id: str
-    uptime_s: int | None
-    cost_usd: float
-    rerank_calls: int
-
-
-@dataclass(frozen=True)
-class RerankerHosting:
-    sessions: tuple[RerankerSessionRow, ...]
-    total_cost_usd: float
-    per_reranked_query_usd: float | None
-    estimate: bool  # always True: computed from the configured prices, not the billed amount
-    price_source: str
-    price_date: str
-
-
-def reranker_hosting(
-    sessions: Sequence[RerankerSessionRow], *, reranked_queries: int, price_source: str, price_date: str
-) -> RerankerHosting:
-    total = sum(s.cost_usd for s in sessions)
-    return RerankerHosting(
-        sessions=tuple(sessions),
-        total_cost_usd=total,
-        per_reranked_query_usd=total / reranked_queries if reranked_queries else None,
-        estimate=True,
-        price_source=price_source,
-        price_date=price_date,
-    )
-
-
-@dataclass(frozen=True)
 class RejectedShare:
     pool: int
     rejected: int  # the system filter drops them under the query's ideal constraints

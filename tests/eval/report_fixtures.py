@@ -18,7 +18,6 @@ from metrics_fixtures import (
 
 from recipes_rag.dictionary import Dictionary, Diet
 from recipes_rag.dictionary.model import RecipeTags
-from recipes_rag.eval.metrics.costs import RerankerSessionRow
 from recipes_rag.eval.metrics.report import ReportInputs
 from recipes_rag.eval.metrics.stats import PrimarySpec
 
@@ -82,7 +81,6 @@ def report_inputs(dictionary: Dictionary, **overrides: Any) -> ReportInputs:
         dictionary=dictionary,
         primaries=PRIMARIES,
         llm_cost_rows=[("v1", 0.2), ("v0_titan", 0.001)],
-        sessions=[RerankerSessionRow("s1", uptime_s=3600, cost_usd=4.75, rerank_calls=50)],
         storage_bytes={"titan": 205_000_000, "bge": 51_000_000},
         embedding_runs=(),
         fingerprint="sha256:abc",
@@ -90,8 +88,6 @@ def report_inputs(dictionary: Dictionary, **overrides: Any) -> ReportInputs:
         variant_freeze="variants-freeze-1",
         dev_run_count=7,
         environment="the author's laptop: local database, bge and Qwen on its GPU, cloud calls to eu-north-1",
-        price_source="price list",
-        price_date="2026-11-14",
         titles=TITLES,
     )
     return replace(inputs, **overrides)

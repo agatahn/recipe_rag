@@ -134,8 +134,3 @@ EMBEDDING_MAINTENANCE = (
     "vectors of the whole sample, `documents/s` the speed of the embedding job and `cost` the cost of "
     "embedding the sample (`n/a` for local models or when no full-run record exists)."
 )
-
-RERANKER_HOSTING = (
-    "The cost of keeping the reranker endpoint up during the measurement sessions, estimated from the "
-    "configured prices."
-)

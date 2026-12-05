@@ -65,8 +65,8 @@ def current_variant_fingerprints(
 
 
 def available_variants(settings: Settings) -> tuple[str, ...]:
-    """Reranked variants are available only when a reranker package is configured (FR-024)."""
-    has_reranker = bool(settings.reranker_model_package_arn)
+    """Reranked variants are unavailable until T-14 wires the local reranker pre-flight check (FR-024)."""
+    has_reranker = False  # T-14 replaces this with the local check
     return tuple(n for n, s in VARIANTS.items() if has_reranker or not s.requires_reranker)
 
 

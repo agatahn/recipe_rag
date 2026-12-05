@@ -25,7 +25,6 @@ from recipes_rag.eval import paths
 from recipes_rag.eval.guide import load_guide
 from recipes_rag.eval.judges.cache import read_answers, read_confidences
 from recipes_rag.eval.judges.pairs import constraint_question_ids, read_pool
-from recipes_rag.eval.metrics.costs import RerankerSessionRow
 from recipes_rag.eval.metrics.model import ResultRow
 from recipes_rag.eval.metrics.report import ReportInputs
 from recipes_rag.eval.metrics.states import JudgedData
@@ -51,10 +50,6 @@ RESULTS_SQL = (
 TRACES_SQL = "SELECT variant, query_id, trace FROM eval.result_traces WHERE run_id = ANY(%s)"
 COSTS_SQL = (
     "SELECT variant, coalesce(sum(cost_usd), 0) FROM llm_calls WHERE run_id = ANY(%s) GROUP BY variant"
-)
-SESSIONS_SQL = (
-    "SELECT session_id, uptime_s, coalesce(cost_usd, 0), rerank_calls FROM reranker_sessions"
-    " WHERE run_ids && %s ORDER BY created_at"
 )
 FAILED_SQL = """
     SELECT f.recipe_id, f.question_id
@@ -224,10 +219,6 @@ def load_inputs(
             "SELECT id, title FROM recipes WHERE id = ANY(%s)", (returned_ids,)
         ).fetchall()
         cost_rows = [(r[0], float(r[1])) for r in conn.execute(COSTS_SQL, (all_runs,)).fetchall()]
-        sessions = [
-            RerankerSessionRow(r[0], r[1], float(r[2]), int(r[3]))
-            for r in conn.execute(SESSIONS_SQL, (all_runs,)).fetchall()
-        ]
         dev_run_ids = [
             r[0]
             for r in conn.execute(
@@ -253,7 +244,6 @@ def load_inputs(
         dictionary=dictionary,
         primaries=_primaries(frozen),
         llm_cost_rows=cost_rows,
-        sessions=sessions,
         storage_bytes=storage,
         embedding_runs=load_runs(data_dir),
         fingerprint=_fingerprint(paths.reports_dir(data_dir), run_id),
@@ -261,8 +251,6 @@ def load_inputs(
         variant_freeze=f"variants-freeze-{record['number']}" if record else None,
         dev_run_count=dev_runs_before(dev_run_ids, freeze["created_at"] if freeze else None),
         environment=ENVIRONMENT,
-        price_source=settings.reranker_price_source,
-        price_date=str(settings.block_started_at),
         titles={int(r[0]): str(r[1]) for r in title_rows},
         judge_versions={k: list(v) for k, v in frozen["judge_versions"].items()},
         allow_incomplete=allow_incomplete,

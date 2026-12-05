@@ -24,7 +24,7 @@ from recipes_rag.eval.metrics.report import (
 CONTRACT_KEYS = {
     "run_ids", "split", "fingerprint", "eval_freeze", "variant_freeze", "preliminary", "judges", "subsets",
     "variants", "comparisons", "unknown_shares", "parser_agreement", "refusals", "cost", "latency",
-    "embedding_maintenance", "reranker_hosting", "low_supply_queries", "notes",
+    "embedding_maintenance", "low_supply_queries", "notes",
 }  # fmt: skip
 
 

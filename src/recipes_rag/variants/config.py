@@ -2,7 +2,8 @@
 
 The fingerprint is the SHA-256 of the canonical JSON of everything that can change a variant's
 output: model ids and revisions, prompt versions and file hashes, search parameters and the
-reranker's package and instance type. System code, so it does not import the evaluation side.
+reranker's model, revision, device, dtype, length, batch size and instruction.
+System code, so it does not import the evaluation side.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from recipes_rag.core.prompts import load_prompt
 from recipes_rag.variants.registry import VariantSpec
 
 PROMPT_NAMES = ("answer", "parser")
+INSTRUCTION_MODELS = frozenset({"Qwen/Qwen3-Reranker-0.6B"})  # rerankers that take an instruction
 
 
 @dataclass(frozen=True)
@@ -34,8 +36,13 @@ class VariantConfig:
     fused_depth: int
     final_k: int
     reranker_backend: str
-    reranker_model_package_arn: str | None
-    reranker_instance_type: str
+    reranker_model_id: str
+    reranker_revision: str | None
+    reranker_device: str
+    reranker_dtype: str
+    reranker_max_length: int
+    reranker_batch_size: int
+    reranker_instruction: dict[str, str | int] | None  # version and sha256, only for INSTRUCTION_MODELS
 
     def canonical_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -51,6 +58,10 @@ def variant_config(settings: Settings) -> VariantConfig:
         QWEN.key: {"model_id": QWEN.model_id, "revision": cached_revision(QWEN.model_id)},
         TITAN.key: {"model_id": settings.titan_model_id, "revision": None},
     }
+    instruction: dict[str, str | int] | None = None
+    if settings.reranker_model_id in INSTRUCTION_MODELS:
+        rerank_prompt = load_prompt("rerank_instruction")
+        instruction = {"version": rerank_prompt.version, "sha256": rerank_prompt.sha256}
     return VariantConfig(
         embeddings=embeddings,
         parser_model_id=settings.parser_model_id,
@@ -63,8 +74,13 @@ def variant_config(settings: Settings) -> VariantConfig:
         fused_depth=settings.fused_depth,
         final_k=settings.final_k,
         reranker_backend=settings.reranker_backend,
-        reranker_model_package_arn=settings.reranker_model_package_arn,
-        reranker_instance_type=settings.reranker_instance_type,
+        reranker_model_id=settings.reranker_model_id,
+        reranker_revision=settings.reranker_revision or cached_revision(settings.reranker_model_id),
+        reranker_device=settings.reranker_device,
+        reranker_dtype=settings.reranker_dtype,
+        reranker_max_length=settings.reranker_max_length,
+        reranker_batch_size=settings.reranker_batch_size,
+        reranker_instruction=instruction,
     )
 
 
@@ -95,8 +111,13 @@ def variant_config_part(config: VariantConfig, spec: VariantSpec) -> dict[str, A
     if spec.rerank:
         part.update(
             reranker_backend=config.reranker_backend,
-            reranker_model_package_arn=config.reranker_model_package_arn,
-            reranker_instance_type=config.reranker_instance_type,
+            reranker_model_id=config.reranker_model_id,
+            reranker_revision=config.reranker_revision,
+            reranker_device=config.reranker_device,
+            reranker_dtype=config.reranker_dtype,
+            reranker_max_length=config.reranker_max_length,
+            reranker_batch_size=config.reranker_batch_size,
+            reranker_instruction=config.reranker_instruction,
         )
     return part
 

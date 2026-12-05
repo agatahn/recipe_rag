@@ -13,7 +13,7 @@ from typing import Literal
 
 from psycopg import Connection
 
-BACKENDS = frozenset({"bedrock", "claude_code", "local", "sagemaker"})
+BACKENDS = frozenset({"bedrock", "claude_code", "local"})
 STATUSES = frozenset({"ok", "error"})
 
 INSERT_CALL = (
@@ -30,7 +30,7 @@ class ModelCall:
     variant: str  # v0_titan, ..., v1_oracle, judge:llm
     step: str  # embed, parse, rerank, answer, judge_topic, judge_constraint
     model: str
-    backend: str  # bedrock | claude_code | local | sagemaker
+    backend: str  # bedrock | claude_code | local
     tokens_in: int | None
     tokens_out: int | None
     latency_ms: int | None

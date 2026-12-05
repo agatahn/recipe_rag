@@ -83,8 +83,7 @@ class RerankerError(RecipesRagError):
 
 
 class RerankerUnavailableError(RerankerError):
-    """The reranker cannot be used: no instance quota, no model subscription, no usable execution role,
-    the budget would be exceeded, or the endpoint failed or timed out (FR-023, FR-023b)."""
+    """The reranker cannot be used: it is not configured, not ready, or it failed or timed out."""
 
 
 class VariantConfigError(RecipesRagError):

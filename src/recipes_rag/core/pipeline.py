@@ -70,6 +70,7 @@ class Trace:
     refusal: Literal["contradiction", "empty_filter"] | None = None
     candidates: tuple[Mapping[str, Any], ...] = ()  # search hits in fused (or V0) order
     rerank: tuple[Mapping[str, Any], ...] | None = None  # reranker order and scores
+    rerank_truncated: int | None = None  # documents cut to fit the reranker input; None if not reranked
     timings_ms: Mapping[str, int] = field(default_factory=dict)
     retried_calls: int = 0
     error: str | None = None  # the query failed after retries; no output is stored
@@ -90,6 +91,7 @@ class Trace:
             "refusal": self.refusal,
             "candidates": [_plain(c) for c in self.candidates],
             "rerank": None if self.rerank is None else [_plain(r) for r in self.rerank],
+            "rerank_truncated": self.rerank_truncated,
             "timings_ms": dict(self.timings_ms),
             "retried_calls": self.retried_calls,
             "error": self.error,
@@ -340,7 +342,7 @@ def _run_v1(
             if deps.reranker is None:
                 raise RerankerUnavailableError(f"{spec.name} needs a reranker, none is available")
             step = time.perf_counter()
-            ranked = deps.reranker.rerank(
+            outcome = deps.reranker.rerank(
                 inputs.search_text,
                 [(i, docs[i].text) for i in fused_ids],
                 settings.final_k,
@@ -349,6 +351,8 @@ def _run_v1(
                 variant=spec.name,
             )
             timings["rerank"] = _ms(step)
+            ranked = outcome.results
+            trace["rerank_truncated"] = outcome.truncated
             trace["rerank"] = tuple({"recipe_id": r.recipe_id, "score": r.score} for r in ranked)
             final_ids = [r.recipe_id for r in ranked]
         else:

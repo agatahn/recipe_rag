@@ -30,10 +30,6 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("query", help="the request in plain English")
     parser.add_argument("--variant", default="v1", help=f"one of: {', '.join(VARIANTS)} (default v1)")
     parser.add_argument("--json", action="store_true", help="print the output contract and the trace")
-    parser.add_argument(
-        "--reranker-endpoint",
-        help="name of a running reranker endpoint (needed for v1 and the controls that rerank)",
-    )
     args = parser.parse_args(argv)
     if args.variant not in VARIANTS:
         parser.error(f"unknown variant {args.variant!r}; choose one of: {', '.join(VARIANTS)}")
@@ -51,7 +47,7 @@ def main(argv: Sequence[str] | None = None, *, build: DepsBuilder = build_deps) 
     spec = VARIANTS[args.variant]
     try:
         settings = get_settings()
-        deps = build(settings, [spec], reranker_endpoint=args.reranker_endpoint)
+        deps = build(settings, [spec])
         try:
             run_id = f"adhoc-{time.strftime('%Y%m%d-%H%M%S')}"
             result = run_query(spec, args.query, deps, run_id=run_id, query_id="adhoc")

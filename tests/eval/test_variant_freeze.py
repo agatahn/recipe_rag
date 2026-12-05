@@ -88,9 +88,8 @@ def test_dirty_paths_are_listed() -> None:
 
 
 def test_without_a_reranker_only_the_free_variants_are_available(settings: Settings) -> None:
+    # Reranked variants stay unavailable until the local pre-flight check exists (T-14).
     assert available_variants(settings) == tuple(FREE)
-    with_reranker = settings.model_copy(update={"reranker_model_package_arn": "arn:x"})
-    assert len(available_variants(with_reranker)) == 8
 
 
 def test_find_dev_runs_takes_the_latest_complete_run_under_the_fingerprint(tmp_path: Path) -> None:
