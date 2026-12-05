@@ -24,7 +24,7 @@ from recipes_rag.core.search import PostgresSearch
 from recipes_rag.core.topics import load_topics
 from recipes_rag.db import connect_pool
 from recipes_rag.dictionary import load_dictionary
-from recipes_rag.errors import RecipesRagError, RerankerUnavailableError
+from recipes_rag.errors import RerankerUnavailableError
 from recipes_rag.variants.registry import VariantSpec
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ def build_deps(settings: Settings, specs: Sequence[VariantSpec]) -> PipelineDeps
     recorder = PoolRecorder(pool)
     try:
         reranker = _build_reranker(settings, recorder) if any(spec.rerank for spec in specs) else None
-    except RecipesRagError:
+    except BaseException:  # whatever stops the load, the pool's threads must not outlive it
         pool.close()
         raise
     v1 = any(spec.family == "v1" for spec in specs)

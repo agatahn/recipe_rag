@@ -7,6 +7,7 @@ only inside functions, so this module imports without them.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -77,10 +78,12 @@ def check_local_reranker(settings: Settings) -> RerankerInfo:
     """Check offline that the configured model, revision and device are usable; never downloads."""
     model_id = settings.reranker_model_id
     device_name = _device_name(settings.reranker_device)
-    revision = cached_revision(model_id)
-    if revision is None:
-        raise RerankerUnavailableError(f"reranker {model_id} is not in the local Hugging Face cache")
     pinned = settings.reranker_revision
+    # a pinned revision is looked up by itself: `hf download --revision <sha>` writes no `main` ref
+    revision = cached_revision(model_id, pinned)
+    if revision is None:
+        wanted = model_id if pinned is None else f"{model_id} at pinned revision {pinned}"
+        raise RerankerUnavailableError(f"reranker {wanted} is not in the local Hugging Face cache")
     if pinned is not None and pinned != revision:
         raise RerankerUnavailableError(
             f"reranker {model_id} is pinned to revision {pinned}, but the cached revision is {revision}"
@@ -148,6 +151,10 @@ class LocalCrossEncoderReranker:
             except (RuntimeError, ValueError, OSError) as exc:  # RuntimeError includes CUDA OOM
                 record("error", started)
                 raise RerankerError(f"reranking with {self._model_id} failed: {exc}") from exc
+        non_finite = sum(not math.isfinite(score) for score in scores.values())
+        if non_finite:
+            record("error", started)
+            raise RerankerError(f"reranking with {self._model_id} returned {non_finite} non-finite scores")
         record("ok", started)
         # sorted() is stable, so equal scores keep the input order
         ranked = sorted((RerankResult(i, scores[i]) for i, _ in docs), key=lambda r: -r.score)
@@ -157,7 +164,9 @@ class LocalCrossEncoderReranker:
         """Scores by recipe id, and how many docs exceed the max length."""
         encoded = self._model.tokenizer([text for _, text in docs], add_special_tokens=True, truncation=False)
         lengths = [len(tokens) for tokens in encoded["input_ids"]]
-        # length then id: the batch composition does not depend on the input order (D-12)
+        # `CrossEncoder.predict` (sentence-transformers 6.2) re-sorts the pairs by character length
+        # itself; batch composition is deterministic because the list passed in has a fixed order
+        # (token length, then id), whatever order the docs arrived in (D-12)
         ordered = sorted(zip(lengths, docs, strict=True), key=lambda item: (item[0], item[1][0]))
         raw = self._model.predict(
             [(query, text) for _, (_, text) in ordered],
