@@ -1,11 +1,13 @@
 """Wiring: the real dependencies of `core.pipeline.run_query`, built for the variants that will run.
 
-Encoders are created on first use, so a Titan-only run never loads torch and a local run never
-needs AWS credentials for embeddings. The database pool and the call recorder share one pool.
+Encoders are created on first use, so a Titan-only V0 run never loads torch and a local run never
+needs AWS credentials for embeddings. The local reranker is loaded up front, and only when a spec
+reranks. The database pool and the call recorder share one pool.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -14,18 +16,22 @@ from recipes_rag.core.answer import BedrockAnswerer
 from recipes_rag.core.embeddings.local import local_encoder
 from recipes_rag.core.embeddings.models import MODELS, TITAN
 from recipes_rag.core.embeddings.titan import titan_encoder
-from recipes_rag.core.llm_calls import ModelCall, record_call
+from recipes_rag.core.llm_calls import CallRecorder, ModelCall, record_call
 from recipes_rag.core.parser import BedrockQueryParser
 from recipes_rag.core.pipeline import PipelineDeps, QueryEncoder
+from recipes_rag.core.rerank import LocalCrossEncoderReranker, Reranker, check_local_reranker
 from recipes_rag.core.search import PostgresSearch
 from recipes_rag.core.topics import load_topics
 from recipes_rag.db import connect_pool
 from recipes_rag.dictionary import load_dictionary
+from recipes_rag.errors import RecipesRagError, RerankerUnavailableError
 from recipes_rag.variants.registry import VariantSpec
 
 if TYPE_CHECKING:
     from psycopg import Connection
     from psycopg_pool import ConnectionPool
+
+log = logging.getLogger(__name__)
 
 
 class LazyEncoders(Mapping[str, QueryEncoder]):
@@ -64,14 +70,32 @@ class PoolRecorder:
             record_call(conn, call)
 
 
+def _build_reranker(settings: Settings, recorder: CallRecorder) -> Reranker | None:
+    """The local reranker, or None (with a warning) when its offline check fails.
+
+    A model that passes the check but fails to load raises `RerankerUnavailableError`.
+    """
+    try:
+        check_local_reranker(settings)
+    except RerankerUnavailableError as exc:
+        log.warning("reranked variants will be refused: %s", exc)
+        return None
+    return LocalCrossEncoderReranker(settings, recorder=recorder)
+
+
 def build_deps(settings: Settings, specs: Sequence[VariantSpec]) -> PipelineDeps:
     """Dependencies for the given variants; the V1 pieces are built only when a spec needs them.
 
-    No reranker is wired yet (WP-02 adds the local one), so `run_query` raises
-    `RerankerUnavailableError` for a reranked variant: it is refused rather than run unreranked.
+    Without a usable reranker `run_query` raises `RerankerUnavailableError` for a reranked variant:
+    it is refused rather than run unreranked.
     """
     pool = connect_pool(settings, max_size=max(4, settings.dev_concurrency))
     recorder = PoolRecorder(pool)
+    try:
+        reranker = _build_reranker(settings, recorder) if any(spec.rerank for spec in specs) else None
+    except RecipesRagError:
+        pool.close()
+        raise
     v1 = any(spec.family == "v1" for spec in specs)
     topics = load_topics() if v1 else ()
     return PipelineDeps(
@@ -85,6 +109,6 @@ def build_deps(settings: Settings, specs: Sequence[VariantSpec]) -> PipelineDeps
         parser=BedrockQueryParser(settings, topics, recorder=recorder)
         if any(spec.parse for spec in specs)
         else None,
-        reranker=None,
+        reranker=reranker,
         topics={t.name: t for t in topics} if v1 else None,
     )

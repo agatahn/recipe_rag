@@ -6,6 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+INSTRUCTION_MODELS = frozenset({"Qwen/Qwen3-Reranker-0.6B"})  # rerankers that take an instruction
+
 
 @dataclass(frozen=True)
 class RerankResult:

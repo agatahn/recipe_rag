@@ -11,7 +11,8 @@ from collections.abc import Callable, Sequence
 
 from recipes_rag.config import get_settings
 from recipes_rag.core.pipeline import PipelineDeps, run_query
-from recipes_rag.errors import RecipesRagError
+from recipes_rag.core.rerank import check_local_reranker
+from recipes_rag.errors import RecipesRagError, RerankerUnavailableError
 from recipes_rag.variants.deps import build_deps
 from recipes_rag.variants.registry import VARIANTS
 
@@ -47,6 +48,12 @@ def main(argv: Sequence[str] | None = None, *, build: DepsBuilder = build_deps) 
     spec = VARIANTS[args.variant]
     try:
         settings = get_settings()
+        if spec.rerank:  # checked before anything is built: no pool, no paid call
+            try:
+                check_local_reranker(settings)
+            except RerankerUnavailableError as exc:
+                log.error("%s cannot run: %s", spec.name, exc)
+                return EXIT_QUERY_FAILED
         deps = build(settings, [spec])
         try:
             run_id = f"adhoc-{time.strftime('%Y%m%d-%H%M%S')}"

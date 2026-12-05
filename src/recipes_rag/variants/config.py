@@ -17,10 +17,10 @@ from recipes_rag.config import Settings
 from recipes_rag.core.embeddings.local import cached_revision
 from recipes_rag.core.embeddings.models import BGE, QWEN, TITAN
 from recipes_rag.core.prompts import load_prompt
+from recipes_rag.core.rerank.base import INSTRUCTION_MODELS
 from recipes_rag.variants.registry import VariantSpec
 
 PROMPT_NAMES = ("answer", "parser")
-INSTRUCTION_MODELS = frozenset({"Qwen/Qwen3-Reranker-0.6B"})  # rerankers that take an instruction
 
 
 @dataclass(frozen=True)
