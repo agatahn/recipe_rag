@@ -22,6 +22,7 @@ from typing import Any
 from recipes_rag.config import Settings
 from recipes_rag.core.parser import ParsedQuery
 from recipes_rag.core.pipeline import PipelineDeps, PipelineResult, run_query
+from recipes_rag.core.rerank import RerankerInfo
 from recipes_rag.errors import CredentialsExpiredError, EvalInputError, RerankerUnavailableError
 from recipes_rag.eval.queries.model import EvalQuery
 from recipes_rag.variants.registry import VARIANTS, VariantSpec
@@ -46,6 +47,7 @@ class RunPlan:
     dirty: bool
     resumed: bool
     variant_fingerprints: Mapping[str, str] = field(default_factory=dict)  # DP-027
+    reranker: RerankerInfo | None = None  # set only when a reranked variant will run
 
 
 @dataclass
@@ -62,6 +64,8 @@ class RunSummary:
     stopped: str | None = None
     cost_usd: float = 0.0
     duration_s: float = 0.0
+    reranker: dict[str, Any] | None = None  # model, revision, device, dtype of the reranker
+    rerank_truncated: int = 0  # documents cut to fit the reranker input
 
     @property
     def complete(self) -> bool:
@@ -90,6 +94,8 @@ def plan_run(
     git_sha: str,
     dirty: bool = False,
     reranker_available: bool = False,
+    reranker_problem: str | None = None,
+    reranker: RerankerInfo | None = None,
     resume: str | None = None,
     stored: Collection[tuple[str, str]] = (),
     query_ids: Sequence[str] = (),
@@ -120,11 +126,10 @@ def plan_run(
             raise EvalInputError(f"queries not found in the {split} split: {missing}")
         selected = tuple(q for q in selected if q.query_id in set(query_ids))
 
-    refused = {
-        name: "needs the reranker, which is not available (FR-024)"
-        for name in names
-        if VARIANTS[name].requires_reranker and not reranker_available
-    }
+    why = "needs the reranker, which is not available (FR-024)"
+    if reranker_problem is not None:
+        why = f"{why}: {reranker_problem}"
+    refused = {name: why for name in names if VARIANTS[name].requires_reranker and not reranker_available}
     runnable = tuple(n for n in names if n not in refused)
 
     if resume is not None:
@@ -153,6 +158,7 @@ def plan_run(
         dirty=dirty,
         resumed=resume is not None,
         variant_fingerprints=dict(variant_fingerprints or {}),
+        reranker=reranker if any(VARIANTS[n].requires_reranker for n in runnable) else None,
     )
 
 
@@ -173,6 +179,7 @@ def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
         pipeline_hash=plan.pipeline_hash,
         dirty=plan.dirty,
         refused_variants=dict(plan.refused),
+        reranker=None if plan.reranker is None else asdict(plan.reranker),
         variant_fingerprints={
             name: plan.variant_fingerprints[name]
             for name in plan.variants
@@ -205,6 +212,7 @@ def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
             return
         sink(plan.run_id, query.query_id, name, result)
         with lock:
+            summary.rerank_truncated += result.trace.rerank_truncated or 0
             if result.output is None:
                 tally[name]["failed"] += 1
                 summary.failures.append(

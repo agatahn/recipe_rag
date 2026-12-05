@@ -1,10 +1,11 @@
-"""`recipes-eval report results --run RUN_ID [--with RUN_ID ...] [--allow-incomplete]` (contracts/cli.md)."""
+"""`recipes-eval report results`: the `--run`, `--with`, `--allow-incomplete` and `--supersedes` options."""
 
 from __future__ import annotations
 
 import argparse
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from recipes_rag.config import Settings
@@ -37,6 +38,8 @@ def results_command(
     """Compute the report and write the full report and the committed summary; False means exit 1."""
     split = data.run_split(args.run_id)
     check_splits(split, {run_id: data.run_split(run_id) for run_id in args.with_runs})  # before any read
+    if args.supersedes is not None:
+        data.run_split(args.supersedes)  # it goes into the committed summary, so it must look like a run id
     assert_frozen(settings)  # the thresholds, judge versions and diet choice are the frozen ones (FR-036)
     inputs = (load or data.load_inputs)(
         settings,
@@ -45,7 +48,7 @@ def results_command(
         data_dir=Path(args.data_dir),
         allow_incomplete=args.allow_incomplete,
     )
-    report: ResultsReport = compute_report(inputs)
+    report: ResultsReport = compute_report(replace(inputs, supersedes=args.supersedes))
     texts = {q.text for q in inputs.queries}
     try:
         full, md, js = write_reports(
@@ -90,5 +93,10 @@ def register_results(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
         "--allow-incomplete",
         action="store_true",
         help="report although some (query, variant) pairs have no result",
+    )
+    parser.add_argument(
+        "--supersedes",
+        metavar="RUN_ID",
+        help="note that the numbers of this earlier run were preliminary and are superseded",
     )
     parser.set_defaults(run=results_command)

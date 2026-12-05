@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from recipes_rag.core.rerank import RerankerInfo
 from recipes_rag.dictionary import Dictionary
 from recipes_rag.dictionary.model import RecipeTags
 from recipes_rag.errors import EvalInputError, RecipesRagError
@@ -54,6 +55,7 @@ from recipes_rag.index.job import EmbeddingRun
 from recipes_rag.variants.registry import VARIANTS
 
 DECIMALS = 6
+SC008_LIMIT_USD = 10.0  # cost ceiling of one test run (AC-9.2)
 JUDGES_NOTE = (
     "Constraint and topic judgments come from judges validated on stage 1 (about 40 recipes). "
     "An unknown judgment counts as wrong at the lower bound and as right at the upper bound."
@@ -66,6 +68,7 @@ ALLOWED_STRING_KEYS = frozenset(
         "metric", "expected", "verdict", "population", "source", "step", "model", "price_source",
         "price_date", "low_supply_queries", "admitted", "empty_admitted", "diets", "exclude", "require",
         "session_id", "text", "environment", "direction", "label", "constraint", "subset",
+        "model_id", "revision", "device", "device_name", "dtype", "instruction_sha256",
     }
 )  # fmt: skip
 
@@ -102,6 +105,9 @@ class ReportInputs:
     with_results: Sequence[ResultRow] = ()
     judge_versions: Mapping[str, Sequence[str]] = field(default_factory=dict)
     allow_incomplete: bool = False
+    reranker: Mapping[str, Any] | None = None  # `RerankerInfo` as stored in the run summary file
+    supersedes: str | None = None  # an earlier run whose preliminary numbers this report replaces
+    run_cost_usd: float | None = None  # cost of the report's own run; None: all cost rows are its own
 
 
 @dataclass(frozen=True)
@@ -336,9 +342,24 @@ def _notes(inputs: ReportInputs, low_supply: Sequence[str], preliminary: bool) -
             "This is a dev run: several queries ran at once, so its latency is not comparable between "
             "variants, and the numbers are not the pre-registered test result."
         )
+    if inputs.supersedes is not None:
+        notes.append(f"The numbers of run {inputs.supersedes} were preliminary; this report supersedes them.")
     if preliminary:
         notes.append("PRELIMINARY: judging is incomplete or pairs are missing; the numbers can still change.")
     return notes
+
+
+def _reranker_dict(info: Mapping[str, Any]) -> dict[str, Any]:
+    """Only the known `RerankerInfo` fields reach the committed summary."""
+    return {f.name: info[f.name] for f in fields(RerankerInfo) if f.name in info}
+
+
+def _sc008_dict(inputs: ReportInputs) -> dict[str, Any]:
+    cost = inputs.run_cost_usd
+    if cost is None:
+        cost = sum(usd for _, usd in inputs.llm_cost_rows)
+    verdict = "pass" if cost <= SC008_LIMIT_USD else "fail"
+    return {"limit_usd": SC008_LIMIT_USD, "cost_usd": cost, "verdict": verdict}
 
 
 def compute_report(inputs: ReportInputs) -> ResultsReport:
@@ -496,6 +517,10 @@ def compute_report(inputs: ReportInputs) -> ResultsReport:
         "low_supply_queries": low_supply,
         "notes": _notes(inputs, low_supply, preliminary),
     }
+    if inputs.reranker:
+        summary["reranker"] = _reranker_dict(inputs.reranker)
+    if inputs.split == "test":
+        summary["sc008"] = _sc008_dict(inputs)
     if missing:
         summary["missing_pairs"] = [{"variant": v, "query_id": q} for v, q in missing]
     per_query = _per_query_rows(queries, variants, prec, ranks, ideal)

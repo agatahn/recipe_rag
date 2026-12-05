@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -17,10 +18,13 @@ from pathlib import Path
 from typing import Any
 
 from recipes_rag.config import Settings
-from recipes_rag.errors import VariantConfigError
+from recipes_rag.core.rerank import check_local_reranker
+from recipes_rag.errors import RerankerUnavailableError, VariantConfigError
 from recipes_rag.eval.toml_io import dump_toml
 from recipes_rag.variants.config import VariantConfig, config_fingerprint, variant_config, variant_fingerprint
 from recipes_rag.variants.registry import VARIANTS
+
+log = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 # Code and data that decide what a variant returns; prompt files live under core/.
@@ -65,8 +69,13 @@ def current_variant_fingerprints(
 
 
 def available_variants(settings: Settings) -> tuple[str, ...]:
-    """Reranked variants are unavailable until T-14 wires the local reranker pre-flight check (FR-024)."""
-    has_reranker = False  # T-14 replaces this with the local check
+    """Reranked variants count only when the local reranker passes its offline pre-flight (AC-4.3)."""
+    try:
+        check_local_reranker(settings)
+        has_reranker = True
+    except RerankerUnavailableError as exc:
+        log.info("reranked variants are not available: %s", exc)
+        has_reranker = False
     return tuple(n for n, s in VARIANTS.items() if has_reranker or not s.requires_reranker)
 
 
