@@ -1,17 +1,21 @@
-number = 1
-reason = "first variant freeze"
-created_at = "2026-11-15T14:37:13.150209+00:00"
-git_sha = "b840380"
-git_tag = "variants-freeze-1"
-fingerprint = "ee37d7553fd1b106b8673aff5e42f5a63098e65b2aeafc49eb8db3f95d5957e2"
-pipeline_hash = "a0b0d77d3fa560fb91ad716bc763af8e17446746c3766dba6eb0a69997f1f4e6"
-variants = ["v0_bge", "v0_titan", "v0_qwen", "v1_no_rerank"]
+number = 2
+reason = "local reranker Ettin-150M (fp16) replaces the dropped hosted reranker; reranked variants added"
+created_at = "2026-12-05T21:28:54.754843+00:00"
+git_sha = "daa2d6f"
+git_tag = "variants-freeze-2"
+fingerprint = "2c74dfcb5ea8caa1a7a1f4a648d9019018e6d66ed12a91e24b91afa0b89cf993"
+pipeline_hash = "b67a58c006bf0e17f1e63d5eb1344dabfe067d5483cb9b3f6934341c4d5aa55e"
+variants = ["v0_bge", "v0_titan", "v0_qwen", "v1", "v1_no_rerank", "v1_no_fts", "v1_no_filter", "v1_oracle"]
 
 [variant_fingerprints]
 v0_bge = "4be36a688b1db16a57d456ce22c870b518c5d517218433d827db711578783372"
 v0_titan = "6c90c6063fb1c7ee7479bb33af6f7cbd49a06a358fdf85b6b3fa5dbcf004e5ea"
 v0_qwen = "5b6ff82e64bcd981f795abdc59f3d04dad6dad4f39a299aaa496b903b8eaaba2"
+v1 = "1ba2a5fddea582d8e20b8284319dafb5890f35a56c33a103f9efe2447140498e"
 v1_no_rerank = "e7348ed81d85c54e22296c09a6b06de668614f07b3c5627ba1a953fbf37b7661"
+v1_no_fts = "f9e5fb35e7ae6cc48973523ba3ba481755bae3e017b735843ffa54231888f29c"
+v1_no_filter = "3a78a576c4b42de33ab9d940cc983c51d75c260b857d95dd7ab472d1fa2cfac7"
+v1_oracle = "12961d42a28582d70a7c4d834f8fdcb16a246961a968fc7d69fa41951fd299e1"
 
 [config]
 answer_directions_chars = 600
@@ -21,8 +25,13 @@ channel_depth = 50
 final_k = 10
 fused_depth = 50
 parser_model_id = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
-reranker_backend = "cohere_sagemaker"
-reranker_instance_type = "ml.g5.xlarge"
+reranker_backend = "local"
+reranker_batch_size = 16
+reranker_device = "cuda"
+reranker_dtype = "float16"
+reranker_max_length = 4096
+reranker_model_id = "cross-encoder/ettin-reranker-150m-v1"
+reranker_revision = "025501c4e0f9bbeb4c5b198318e0089ff061cc14"
 rrf_k = 60
 
 [config.embeddings]
@@ -50,4 +59,8 @@ version = 3
 v0_bge = "dev-4c231505-8d2edf7-20261115T103619Z"
 v0_qwen = "dev-4c231505-8d2edf7-20261115T103619Z"
 v0_titan = "dev-4c231505-8d2edf7-20261115T103619Z"
-v1_no_rerank = "dev-ee37d755-a413cac-20261115T110544Z"
+v1 = "dev-2c74dfcb-daa2d6f-20261205T212356Z"
+v1_no_filter = "dev-2c74dfcb-daa2d6f-20261205T212356Z"
+v1_no_fts = "dev-2c74dfcb-daa2d6f-20261205T212356Z"
+v1_no_rerank = "dev-2c74dfcb-daa2d6f-20261205T212356Z"
+v1_oracle = "dev-2c74dfcb-daa2d6f-20261205T212356Z"

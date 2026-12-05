@@ -6,14 +6,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Files allowed to name SageMaker, each with the reason. T-20 (variants-freeze-2) empties this.
-EXEMPT = {
-    Path("src/recipes_rag/eval/data/variant_freeze.toml"): (
-        "the frozen variants-freeze-1 record names the old reranker backend until variants-freeze-2 "
-        "rewrites it (T-20)"
-    ),
-}
-
 
 def _files() -> list[Path]:
     found = [p for p in (ROOT / "src").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
@@ -21,12 +13,10 @@ def _files() -> list[Path]:
 
 
 def test_no_sagemaker_in_src_and_pyproject() -> None:
-    """AC-4.1: `grep -ri sagemaker src/ pyproject.toml` finds nothing (one documented exemption)."""
+    """AC-4.1: `grep -ri sagemaker src/ pyproject.toml` finds nothing."""
     hits = []
     for path in _files():
         relative = path.relative_to(ROOT)
-        if relative in EXEMPT:
-            continue
         if "sagemaker" in relative.as_posix().lower():
             hits.append(f"{relative.as_posix()} (file name)")
             continue
