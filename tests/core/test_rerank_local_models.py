@@ -8,11 +8,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from recipes_rag.core.rerank.local import LocalCrossEncoderReranker
 
 from recipes_rag.config import Settings, get_settings
 from recipes_rag.core import prompts
 from recipes_rag.core.embeddings.local import cached_revision
+from recipes_rag.core.rerank.local import LocalCrossEncoderReranker
 
 pytestmark = pytest.mark.models
 

@@ -6,12 +6,12 @@ import threading
 from decimal import Decimal
 
 import pytest
-from recipes_rag.core.rerank.local import LocalCrossEncoderReranker, check_local_reranker
 from rerank_fakes import FakeCrossEncoder, fake_hub, fake_torch
 
 from recipes_rag.config import Settings, get_settings
 from recipes_rag.core.llm_calls import ModelCall
 from recipes_rag.core.prompts import load_prompt
+from recipes_rag.core.rerank.local import LocalCrossEncoderReranker, check_local_reranker
 from recipes_rag.errors import RerankerError, RerankerUnavailableError
 
 ETTIN = "cross-encoder/ettin-reranker-150m-v1"

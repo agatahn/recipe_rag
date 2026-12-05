@@ -14,6 +14,7 @@ import pytest
 
 from recipes_rag.config import Settings, get_settings
 from recipes_rag.core.answer import Answer
+from recipes_rag.core.embeddings.models import EmbeddingModel
 from recipes_rag.core.parser import ParsedQuery
 from recipes_rag.core.pipeline import PipelineDeps
 from recipes_rag.core.rerank import RerankOutcome, RerankResult
@@ -45,7 +46,7 @@ class Search:
     def hybrid_search(self, **kwargs: Any) -> list[SearchHit]:
         return [SearchHit(i, i, None, 1 / (60 + i)) for i in (5, 6, 7)]
 
-    def vector_top(self, *args: Any) -> list[SearchHit]:
+    def vector_top(self, model: EmbeddingModel, qvec: np.ndarray, k: int) -> list[SearchHit]:
         raise AssertionError("v1 does not use the V0 search")
 
     def fetch_texts(self, ids: Sequence[int]) -> dict[int, RecipeDoc]:

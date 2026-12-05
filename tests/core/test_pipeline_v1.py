@@ -198,8 +198,9 @@ def test_zero_candidates_refused_reranker_not_called(dictionary: Dictionary) -> 
 def test_v1_with_local_reranker_fake_model(dictionary: Dictionary, monkeypatch: pytest.MonkeyPatch) -> None:
     """AC-1.1, AC-1.3: `v1` with the local backend returns 10 fused candidates by descending score;
     the model sees the stripped search text and the full stored text of every candidate."""
-    from recipes_rag.core.rerank.local import LocalCrossEncoderReranker
     from rerank_fakes import FakeCrossEncoder, fake_hub
+
+    from recipes_rag.core.rerank.local import LocalCrossEncoderReranker
 
     fake_hub(monkeypatch, "abc123")
     rig = Rig(dictionary, PARSED, list(range(100, 150)))
