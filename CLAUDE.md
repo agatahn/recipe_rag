@@ -15,6 +15,7 @@ Conventional commits in English: `<type>: <description>` with types feat, fix, r
 
 ```
 uv sync --extra local                     # install deps (Python 3.12); --extra local adds sentence-transformers/torch
+uv run hf download cross-encoder/ettin-reranker-150m-v1   # once: the local reranker (never downloaded at run time)
 uv run pytest                             # run tests (offline; integration and models deselected)
 uv run pytest -m integration              # real PostgreSQL + pgvector via testcontainers (needs Docker)
 uv run pytest -m models                   # downloads bge-small for a smoke test
@@ -41,7 +42,8 @@ uv run recipes-search "vegan curry" --variant v1_no_rerank [--json]   # block 5:
 uv run recipes-eval run --split dev [--variant NAME ...] [--query ID ...] [--resume RUN_ID]   # block 5: dev run (concurrent); --split test needs the variant freeze
 uv run recipes-eval variants freeze --reason TEXT | --check   # freeze the variant configuration (then commit and tag variants-freeze-N)
 uv run recipes-eval judge run --judge decider|llm --results RUN_ID   # block 5: judge what a run returned (frozen judges)
-uv run recipes-eval report results --run RUN_ID [--with RUN_ID] [--allow-incomplete]   # block 5: metrics report; summary in results/
+uv run recipes-eval report results --run RUN_ID [--with RUN_ID] [--allow-incomplete] [--supersedes RUN_ID]   # block 5: metrics report; summary in results/
+uv run recipes-eval rerank-compare --run RUN_ID --variant v1 --device cpu|cuda   # rerank a run's stored candidates again, compare the top 10 (offline)
 ```
 
 Before considering a change done: `ruff format`, `ruff check`, `pyright` and `pytest` all pass. Ruff replaces black and isort here. Local hooks run ruff on every edited `.py` file and pyright plus pytest at the end of a turn when Python changed.
@@ -53,12 +55,12 @@ Kaggle credentials, `AWS_PROFILE` and `RECIPES_RAG_*` overrides go in `.env` (se
 - `src/recipes_rag/data/`: download, stratified sampling, stats; entry point `prepare.py`
 - `src/recipes_rag/dictionary/`: the ingredient dictionary (`data/ingredients.toml`, the only place for diet rules), loader, matcher, tagging, directions measurement; entry points `tag.py`, `measure_directions.py`
 - `src/recipes_rag/config.py`: pydantic-settings `Settings` / `get_settings()`; `db.py`: `connect`, `apply_schema`, `connect_pool` (registers pgvector)
-- `src/recipes_rag/core/`: logic shared by variants and the MCP server: `contradictions.py` (`find_conflicts`), `embeddings/` (model registry with fixed prefixes, `build_text`, local and Titan encoders), `llm_calls.py` (cost and latency records), `topics.py` with `data/topics.toml` (the query topic list), `bedrock.py` (retrying Bedrock calls), `query_text.py` (hard constraints and ranking inputs), `parser.py`, `search.py` (vector and hybrid SQL), `answer.py`, `pipeline.py` (`run_query`, one code path for every variant), `rerank/` (Cohere on SageMaker client; the endpoint lifecycle and the `reranker up|status|cleanup` commands are deferred, DP-023) and `data/prompts/` (versioned parser and answer prompts)
+- `src/recipes_rag/core/`: logic shared by variants and the MCP server: `contradictions.py` (`find_conflicts`), `embeddings/` (model registry with fixed prefixes, `build_text`, local and Titan encoders), `llm_calls.py` (cost and latency records), `topics.py` with `data/topics.toml` (the query topic list), `bedrock.py` (retrying Bedrock calls), `query_text.py` (hard constraints and ranking inputs), `parser.py`, `search.py` (vector and hybrid SQL), `answer.py`, `pipeline.py` (`run_query`, one code path for every variant), `rerank/` (the `Reranker` interface in `base.py`; `local.py`: the local cross-encoder backend and its offline pre-flight check `check_local_reranker`; no paid resource, DP-029) and `data/prompts/` (versioned `parser`, `answer` and `rerank_instruction` prompts)
 - `src/recipes_rag/variants/`: the eight variants as switches (`registry.py`), their configuration fingerprint, dependency wiring and the `recipes-search` CLI
 - `results/`: committed metrics-only summaries of test runs (no recipe text); written by `recipes-eval report results`
 - `src/recipes_rag/index/`: loader, vector store, resumable embedding job, run records; entry points `load_index.py`, `embed.py`
 - `sql/schema.sql`: idempotent schema; `docker-compose.yml`: the pinned database image (tests read it from there)
-- `src/recipes_rag/eval/`: block 4, evaluation only (never imported by `dictionary/ core/ index/ data/`): ground truth, queries, pools, judges (`judges/`: Decider, Claude Code and Bedrock backends, cache, runner), stage-1 validation (`validation/`), supply, empty review, freeze and report; version-controlled inputs in `eval/data/` (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`, `templates.toml`); entry point `recipes-eval` (`cli.py`); block 5 adds `runs/` (runner, variant freeze, pre-flight, `run` and `variants freeze`) and `metrics/` (states, precision, nDCG, parser agreement, bootstrap, costs, report)
+- `src/recipes_rag/eval/`: block 4, evaluation only (never imported by `dictionary/ core/ index/ data/`): ground truth, queries, pools, judges (`judges/`: Decider, Claude Code and Bedrock backends, cache, runner), stage-1 validation (`validation/`), supply, empty review, freeze and report; version-controlled inputs in `eval/data/` (`queries.json`, `annotation_guide.toml`, `thresholds.toml`, `freeze.toml`, `templates.toml`); entry point `recipes-eval` (`cli.py`); block 5 adds `runs/` (runner, variant freeze, pre-flight, `run`, `variants freeze` and `rerank-compare`) and `metrics/` (states, precision, nDCG, parser agreement, bootstrap, costs, report)
 - `tests/` mirrors `src/recipes_rag/`
 - `data/` (gitignored): `raw/`, `sample/*.parquet`, `tags/`, `stats/` (incl. `embedding_runs.jsonl`, `embeddings.md`), `labels/` (hand-labelled direction roles, local only), `eval/` (review `sheets/` and `reports/` of block 4, local only)
 - `docs/features/NNN-<slug>/`: harness feature artifacts, one per plan block from block 6 on (005, ...); `specs/001`–`004`: the earlier Spec Kit features, a frozen record (all local only, gitignored)

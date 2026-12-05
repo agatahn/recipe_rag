@@ -6,7 +6,7 @@ two pipelines on the same 50k-recipe corpus and the same query set:
 
 - **V0**: plain vector search, one variant per embedding model;
 - **V1**: hybrid search where hard constraints are SQL filters applied before ranking, then
-  vector + full-text retrieval and a reranker, plus control variants.
+  vector + full-text retrieval and a local reranker, plus control variants.
 
 The question is how much constraint precision comes from the pipeline design rather than from the
 embedding model. The main design principles and decisions are summarised in
@@ -14,7 +14,7 @@ embedding model. The main design principles and decisions are summarised in
 the decision log and the feature specifications are working documents (in Polish) kept outside this
 repository.
 
-> Status: the index (block 3), the evaluation set (block 4) and the first results of V0 and V1 without the reranker (block 5) are in place. The reranked variants, and with them the pre-registered comparisons G1 and G2, are still to do.
+> Status: the index, the evaluation set and the comparison of all eight variants are in place, including the pre-registered comparisons G1 and G2, which both hold (see [Results](#results)). Still to come: further validation of the judges and an MCP server.
 
 ## Design principles and key decisions
 
@@ -50,11 +50,11 @@ gluten-free recipe returns a dish with soy sauce, because the text matches perfe
    every variant returns the same contract. All embedding models get the same input: one recipe is one
    document, with no chunking, and model-specific prefixes are fixed constants.
 8. **Freeze, then measure.** The query set, thresholds and judges are frozen before the test split is
-   run, and so is the variant configuration (tags `eval-freeze-1` and `variants-freeze-1`). Two
+   run, and so is the variant configuration (tags `eval-freeze-1` and `variants-freeze-2`). Two
    primary comparisons were fixed in advance: G1, `v1` against `v0_titan` on strict combined P@10, and
    G2, `v1` against `v1_no_filter` on violations@10. Tuning on the dev split touches only V1.
-9. **Paid cloud resources exist only while measuring.** The reranker endpoint is created for one
-   measurement session and always deleted afterwards.
+9. **No paid resource is left running.** The reranker runs on the local machine; the only cloud
+   costs are per call (Titan embeddings and Claude on Bedrock).
 
 **Key decisions**
 
@@ -63,11 +63,11 @@ gluten-free recipe returns a dish with soy sauce, because the text matches perfe
 | Embeddings | Three models behind one interface: `bge-small` (local), Titan Text Embeddings V2 (Bedrock) and Qwen3-Embedding-0.6B (local) | Three roles that span the quality range, so the cost of cheaper options can be measured; Titan and Qwen3 share the vector size (1024), so their difference comes from the model, not the dimensions |
 | Storage and search | PostgreSQL 16 + pgvector with raw parameterized SQL, no ORM; one full-text index over the whole recipe with weighted sections | One database holds recipes, embeddings, call records and the evaluation schema, with the same code locally and in the cloud; the SQL is part of what the project demonstrates |
 | Retrieval channels | Vector search gets `search_text` and full-text search gets `keywords`, both produced by the parser from the query minus its hard constraints; results are fused with reciprocal rank fusion | Constraints must not leak into ranking, where similarity cannot enforce them |
-| Reranker | Cohere Rerank 3.5 on a SageMaker real-time endpoint in eu-north-1, started per measurement session | Bedrock offers no reranker in that Region, and an always-on endpoint costs too much for a demo |
+| Reranker | A local open-weight cross-encoder, `cross-encoder/ettin-reranker-150m-v1` (Apache-2.0) | No paid resource. The earlier plan, Cohere Rerank 3.5 on a SageMaker endpoint, was dropped for the cost and risk of a paid endpoint |
 | Agent (V2) | Deferred; contradiction checking lives in `core/` as plain code | The verifier's checks are either plain code (contradictions) or belong in tagging (ingredients mentioned only in the directions); a topic-in-title rejection would be a bad reason to reject and would inflate topic scores by construction |
 | Evaluation | Judges instead of the `NER` column or topic-in-title; every metric has a lower and an upper bound for `unknown` judgments | `NER` errors are systematic (lost modifiers and alternatives), and a judge's doubt must not hide inside a number |
 | Languages | Evaluation queries are in English, like the corpus | No translation noise in the measurement |
-| Region | Everything runs in eu-north-1, with Titan and every Claude call going through Bedrock | One Region keeps cost, latency and access simple |
+| Region | Every cloud call of the system goes to Amazon Bedrock in eu-north-1 (Titan and Claude) | One Region keeps cost, latency and access simple |
 
 ## Data and licensing
 
@@ -86,7 +86,8 @@ embeddings an AWS account with Bedrock access to Titan Text Embeddings V2 in eu-
 project's AWS Region; override with `AWS_REGION`).
 
 ```
-uv sync --extra local          # --extra local adds sentence-transformers/torch for bge and Qwen3
+uv sync --extra local          # --extra local adds sentence-transformers/torch for bge, Qwen3 and the reranker
+uv run hf download cross-encoder/ettin-reranker-150m-v1   # once: the reranker never downloads at run time
 cp .env.example .env           # Kaggle credentials; AWS_PROFILE for Titan; optional overrides
 docker compose up -d           # PostgreSQL 16 + pgvector 0.8.7 on 127.0.0.1:5432
 
@@ -162,7 +163,7 @@ replaces exactly one step of V1.
 | `v1_no_rerank` | yes | yes | yes | no | fused order |
 | `v1_no_fts` | yes | yes | no | yes | vector channel only |
 | `v1_no_filter` | yes | no | yes | yes | same constraints, not applied |
-| `v1_oracle` | no (ideal constraints) | yes | yes | yes | upper bound for the parser |
+| `v1_oracle` | no (ideal constraints) | yes | yes | yes | constraints and search texts from the query file instead of the parser |
 
 Every variant returns `{recipe_ids (at most 10), answer, status: ok | refused}`. A request whose
 required ingredient violates a requested diet or equals an excluded one is refused by code, before any
@@ -170,21 +171,35 @@ search, without a model call. All embedding models receive the same recipe text;
 prefixes are fixed constants in `core/embeddings/`. V1 filters only on dictionary entries: an ingredient
 outside the dictionary is a soft ranking signal, never a filter.
 
-**Region and hosting.** Everything runs in eu-north-1. Titan embeddings and every Claude call of the system
-go through Amazon Bedrock. Bedrock offers no reranker in that Region, so the reranker is the same Cohere
-Rerank 3.5 on a SageMaker real-time endpoint that exists only for a measurement session and is deleted
-afterwards. The reranked variants (`v1`, `v1_no_fts`, `v1_no_filter`, `v1_oracle`) run only when a
-reranker package is configured; until then the comparisons G1 and G2 stay pending.
+**Region and hosting.** Titan embeddings and every Claude call of the system go through Amazon Bedrock
+in eu-north-1. The reranker is local and needs no cloud resource.
+
+**Reranker.** `v1`, `v1_no_fts`, `v1_no_filter` and `v1_oracle` order up to 50 fused candidates with
+`cross-encoder/ettin-reranker-150m-v1` (sentence-transformers `CrossEncoder`). It reads the search text
+and the full recipe text (maximum length 4096 tokens; the longest recipe is about 2 600).
+
+- **Device.** By default the GPU with fp16 weights (measured on an RTX 3060 Laptop). The CPU works too
+  but is slow, about 18 s per query of 50 candidates against a median of 0.73 s on that GPU; set
+  `RECIPES_RAG_RERANKER_DEVICE=cpu` and `RECIPES_RAG_RERANKER_DTYPE=float32`. On 11 dev queries the CPU
+  returned the same 10 recipes as the GPU, in a different order for 2.
+- **No fallback.** An offline check runs before any query. If the model is not downloaded or the device
+  is unusable, a dev run refuses the reranked variants and runs the others, and a test run is refused
+  as a whole. The device is never switched silently.
+- **Model choice.** Made on 8 feasible dev queries with a rule fixed beforehand: reranking p95 at most
+  2 s, then ranking quality. `Qwen/Qwen3-Reranker-0.6B` scored higher there (strict P@10 lower bound
+  0.500 against 0.438, nDCG@10 0.597 against 0.575) but took 2.72 s at p95; Ettin took 0.97 s.
 
 **Run it.**
 
 ```
-uv run recipes-search "vegan curry without peanuts" --variant v1_no_rerank
+uv run recipes-search "vegan curry without peanuts" --variant v1
 uv run recipes-eval run --split dev                      # dev queries, several at once
-uv run recipes-eval variants freeze --reason "first variant freeze"   # then commit and tag
+uv run recipes-eval variants freeze --reason "why"         # then commit and tag
 uv run recipes-eval run --split test                     # needs the freeze; one query at a time
 uv run recipes-eval judge run --judge decider --results RUN_ID        # then --judge llm
 uv run recipes-eval report results --run RUN_ID          # full report in data/, summary in results/
+#   add --supersedes OLD_RUN_ID to mark an earlier run's numbers as preliminary
+uv run recipes-eval rerank-compare --run RUN_ID --variant v1 --device cpu   # same top 10 on another device?
 ```
 
 The summary in `results/` holds metrics, intervals and ids only, never a title, ingredient line or
@@ -199,7 +214,8 @@ identical numbers.
 - Nine of the 40 test queries have low supply (fewer than 10 relevant recipes in the judged pools).
 - Only three `empty` queries are in the test split, so numbers on them are coarse.
 - Only V1 has parts that were tuned on the dev split (prompts, fusion constant, depths); V0 has none, and
-  the report gives the number of dev runs made before the variant freeze.
+  the report gives the number of dev runs made before the variant freeze. The reranker model was
+  also chosen on dev.
 - Latency is measured on the author's laptop with a local database, so it is a comparison between
   variants, not a production figure.
 
@@ -245,19 +261,52 @@ guarantee.
 
 ## Results
 
-First results on the frozen test set (run `test-ee37d755-a0b0d77d`, 40 feasible queries, 10 recipes per
-query, judged by the stage-1 judges; full tables and intervals in
-[results/test-ee37d755-a0b0d77d.md](results/test-ee37d755-a0b0d77d.md)). Strict combined P@10 counts a
-recipe only if it satisfies every constraint and is on topic; the range runs from "an unknown judgment is
-wrong" to "an unknown judgment is right".
+Run `test-2c74dfcb-b67a58c0` on the frozen test set: all eight variants on 47 queries (40 `feasible`,
+3 `empty`, 4 `contradiction`), 376 results, no failures, 1.86 USD of cloud calls by the system (judges
+not included). In `v1` the local reranking step took 729 ms at the median and 1161 ms at p95 (RTX 3060
+Laptop). Full tables and intervals are in
+[results/test-2c74dfcb-b67a58c0.md](results/test-2c74dfcb-b67a58c0.md).
+
+The table covers the 40 feasible queries. Strict combined P@10 is the share of the 10 slots filled with
+a recipe that the judges find to satisfy every constraint and to be on topic; the range runs from "an
+unknown judgment is wrong" to "an unknown judgment is right". Confirmed violations is the mean number of
+returned recipes per query that the judge clearly marks as breaking a constraint.
 
 | Variant | Strict combined P@10 | Confirmed violations in the top 10 |
 |---|---|---|
-| `v0_bge` | 0.28 to 0.30 | 4.3 |
-| `v0_titan` | 0.38 to 0.40 | 4.5 |
-| `v0_qwen` | 0.40 to 0.44 | 4.0 |
-| `v1_no_rerank` | 0.63 to 0.68 | 0.8 |
+| `v0_bge` | 0.275 to 0.295 | 4.28 |
+| `v0_titan` | 0.378 to 0.403 | 4.45 |
+| `v0_qwen` | 0.400 to 0.435 | 3.95 |
+| `v1` | 0.682 to 0.728 | 0.60 |
+| `v1_no_rerank` | 0.625 to 0.675 | 0.78 |
+| `v1_no_fts` | 0.680 to 0.720 | 0.58 |
+| `v1_no_filter` | 0.333 to 0.375 | 5.33 |
+| `v1_oracle` | 0.660 to 0.710 | 0.63 |
 
-Read these as exploratory: the pre-registered comparisons G1 (`v1` against `v0_titan`) and G2 (`v1`
-against `v1_no_filter`) need the reranker and are reported as pending. The judges are validated on about
-40 recipes, nine queries have low supply, and only three `empty` queries are in the test set.
+**Pre-registered comparisons** (paired bootstrap over queries, Holm correction; both hold at the lower
+and the upper bound; the figures here are the lower bound):
+
+- **G1 holds**: `v1` against `v0_titan` on strict combined P@10, mean difference +0.305
+  (95% interval 0.215 to 0.395).
+- **G2 holds**: `v1` against `v1_no_filter` on violations@10, mean difference -4.65
+  (95% interval -5.50 to -3.83).
+
+**Refusals.** `v1_oracle` refused all 4 contradiction queries and no feasible one; `v1`, which depends
+on the LLM parser, refused 3 of the 4. No variant refused a feasible query.
+
+**What to keep in mind**
+
+- The large gain of `v1` comes mainly from the SQL filter. The reranker alone (`v1` against
+  `v1_no_rerank`) adds +0.058 strict combined P@10 (95% interval -0.015 to 0.135): an exploratory
+  comparison, and not a significant difference.
+- Full-text search adds almost nothing on this set (`v1` against `v1_no_fts`: +0.003).
+- `v1_oracle` is **not** an upper bound: it scores slightly below `v1`. It gets the ideal constraints,
+  but also the search text and keywords written in the query file instead of the parser's; that is a
+  likely reason, which has not been tested.
+- Diet tags come from ingredient lines only, so a recipe tagged vegan can still mention chicken in its
+  directions. A tag is never a guarantee.
+- This is a small study: 40 feasible queries, judges validated on about 40 hand-labelled recipes, nine
+  queries with low supply and only three `empty` queries.
+
+The earlier run [test-ee37d755-a0b0d77d](results/test-ee37d755-a0b0d77d.md), made without the reranked
+variants, is superseded by this one.
