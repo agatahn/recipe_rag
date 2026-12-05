@@ -4,17 +4,28 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+from reranker_env import fake_reranker_env
 
 from recipes_rag.config import get_settings
+from recipes_rag.core.answer import Answer
+from recipes_rag.core.embeddings.models import EmbeddingModel
 from recipes_rag.core.parser import ParsedQuery
-from recipes_rag.core.pipeline import PipelineResult, Trace, VariantOutput
-from recipes_rag.errors import CredentialsExpiredError, EvalInputError, ModelCallError
+from recipes_rag.core.pipeline import PipelineDeps, PipelineResult, Trace, VariantOutput
+from recipes_rag.core.rerank import RerankOutcome, RerankResult
+from recipes_rag.core.search import RecipeDoc, SearchHit
+from recipes_rag.core.topics import load_topics
+from recipes_rag.dictionary import load_dictionary
+from recipes_rag.errors import CredentialsExpiredError, EvalInputError, ModelCallError, RerankerError
+from recipes_rag.eval import cli
 from recipes_rag.eval.queries.model import EvalQuery, QueryConstraints
+from recipes_rag.eval.runs import commands
 from recipes_rag.eval.runs import runner as runner_module
 from recipes_rag.eval.runs.runner import execute, override_for, plan_run, write_summary
 from recipes_rag.variants.registry import VARIANTS
@@ -227,3 +238,123 @@ def test_the_summary_records_the_fingerprint_of_each_variant_that_ran(
 
 def test_modelcallerror_type_is_a_pipeline_concern_not_the_runners() -> None:
     assert issubclass(ModelCallError, Exception)  # failures arrive as error traces, never as exceptions
+
+
+# --- the reranker in a run (005-local-reranker) -------------------------------------------------
+
+
+class _Search:
+    def hybrid_search(self, **kwargs: Any) -> list[SearchHit]:
+        return [SearchHit(i, i, None, 1 / (60 + i)) for i in (5, 6, 7)]
+
+    def vector_top(self, model: EmbeddingModel, qvec: np.ndarray, k: int) -> list[SearchHit]:
+        raise AssertionError("v1 does not use the V0 search")
+
+    def fetch_texts(self, ids: Sequence[int]) -> dict[int, RecipeDoc]:
+        return {i: RecipeDoc(i, f"Title {i}", ("a",), ("b",), f"text {i}") for i in ids}
+
+
+class _Encoder:
+    def encode_query_with_tokens(self, query: str) -> tuple[np.ndarray, int | None]:
+        return np.zeros(1024, dtype=np.float32), None
+
+
+class _Parser:
+    def parse(self, query: str, *, run_id: str, query_id: str, variant: str) -> ParsedQuery:
+        return ParsedQuery(search_text="soup", keywords=["soup"])
+
+
+class _Answerer:
+    def answer(self, query, recipes, *, run_id, query_id, variant) -> Answer:
+        return Answer("Make the first one.", 0, 1)
+
+
+class _Reranker:
+    """Fails on `fail_query`; otherwise keeps the order and reports `truncated` documents cut."""
+
+    def __init__(self, fail_query: str | None = None, truncated: int = 0) -> None:
+        self.fail_query, self.truncated = fail_query, truncated
+        self.calls: list[str] = []
+
+    def rerank(self, query, docs, top_n, *, run_id, query_id, variant) -> RerankOutcome:
+        self.calls.append(query_id)
+        if query_id == self.fail_query:
+            raise RerankerError("rerank failed: CUDA out of memory")
+        results = tuple(RerankResult(i, 1.0 - n / 10) for n, (i, _) in enumerate(docs[:top_n]))
+        return RerankOutcome(results, truncated=self.truncated)
+
+
+def _v1_deps(settings, reranker: _Reranker) -> PipelineDeps:
+    return PipelineDeps(
+        search=_Search(),
+        encoders={"titan": _Encoder()},
+        answerer=_Answerer(),
+        recorder=lambda call: None,
+        settings=settings,
+        dictionary=load_dictionary(),
+        parser=_Parser(),
+        reranker=reranker,
+        topics={t.name: t for t in load_topics()},
+    )
+
+
+def test_failed_rerank_query_counted_run_continues(settings) -> None:
+    """AC-2.4: a rerank failure on one query records it as failed with the reason; the run goes on,
+    counts it, and calls the reranker once per query (no retry on another device)."""
+    reranker = _Reranker(fail_query="dev-feasible-01")
+    stored: list[str] = []
+    run = plan(settings, variants=("v1",), reranker_available=True, concurrency=1)
+    summary = execute(run, _v1_deps(settings, reranker), lambda r, q, v, result: stored.append(q))
+    assert sorted(reranker.calls) == ["dev-empty-01", "dev-feasible-01", "dev-feasible-02"]
+    assert len(stored) == 3
+    assert (summary.counts["v1"]["failed"], summary.counts["v1"]["ok"]) == (1, 2)
+    (failure,) = summary.failures
+    assert (failure["query_id"], failure["variant"]) == ("dev-feasible-01", "v1")
+    assert "out of memory" in failure["error"]
+    assert summary.refused_variants == {}
+    assert not summary.complete
+
+
+@pytest.mark.parametrize(("variant", "expected"), [("v1", True), ("v1_no_rerank", False)])
+def test_summary_has_reranker_info_and_truncation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, variant: str, expected: bool
+) -> None:
+    """AC-1.4, AC-3.2: the summary of a run with a reranked variant names the model, revision, device and
+    dtype and sums the truncated documents; a run without one records neither."""
+    fake_reranker_env(monkeypatch, usable=True)
+    settings = get_settings(env_file=None)
+    summaries: list[Any] = []
+    monkeypatch.setattr(commands, "_check_queries_loaded", lambda settings, ids: None)
+    monkeypatch.setattr(commands, "_sink", lambda settings: lambda r, q, v, result: None)
+    monkeypatch.setattr(commands, "_finish", lambda summary, s, d: summaries.append(summary) or True)
+
+    class FakeGit:
+        def __call__(self, args: Sequence[str]) -> str:
+            return "" if args[0] == "status" else "abc1234\n"
+
+    args = cli.build_parser().parse_args(
+        ["--data-dir", str(tmp_path), "run", "--split", "dev", "--variant", variant, "--concurrency", "1"]
+    )
+    assert commands.run_command(
+        args,
+        settings,
+        build=lambda s, specs: _v1_deps(settings, _Reranker(truncated=2)),
+        preflight_fn=lambda s, models: [],
+        git=FakeGit(),
+    )
+    (summary,) = summaries
+    data = summary.to_dict()
+    if not expected:
+        assert data["reranker"] is None
+        assert data["rerank_truncated"] == 0
+        return
+    info = data["reranker"]
+    assert info["model_id"] == "cross-encoder/ettin-reranker-150m-v1"
+    assert (info["revision"], info["device"], info["device_name"], info["dtype"]) == (
+        "abc", "cuda", "Fake GPU", "float16",
+    )  # fmt: skip
+    # every dev query of the real query file reranked 2 truncated documents each (refused ones count none)
+    reranked = data["counts"]["v1"]["ok"]
+    assert reranked > 0
+    assert data["rerank_truncated"] == 2 * reranked
+    assert json.loads(json.dumps(data))["reranker"] == info

@@ -11,8 +11,12 @@ import pytest
 from metrics_fixtures import E1, F1, F2, JUDGED, RESULTS
 from report_fixtures import TITLES, report_inputs
 
+from recipes_rag.config import get_settings
 from recipes_rag.dictionary import Dictionary
 from recipes_rag.errors import EvalInputError
+from recipes_rag.eval import cli
+from recipes_rag.eval.metrics import commands as metrics_commands
+from recipes_rag.eval.metrics.render import render_summary
 from recipes_rag.eval.metrics.report import (
     ReportTextError,
     check_splits,
@@ -179,3 +183,91 @@ def test_the_empty_query_with_returned_recipes_is_listed(dictionary: Dictionary)
     assert refusals["v1"]["contradiction_correct"] == 1
     assert refusals["v1"]["false_refusals"] == 1
     assert JUDGED is not None
+
+
+# --- the local reranker in the report (005-local-reranker) ---------------------------------------
+
+RERANKER_INFO = {
+    "model_id": "cross-encoder/ettin-reranker-150m-v1",
+    "revision": "025501c4e0f9bbeb4c5b198318e0089ff061cc14",
+    "device": "cuda",
+    "device_name": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "dtype": "float16",
+    "max_length": 4096,
+    "batch_size": 16,
+    "instruction_version": None,
+    "instruction_sha256": None,
+}
+
+
+def _section(markdown: str, heading: str) -> str:
+    body = markdown.split(f"## {heading}", 1)[1]
+    return body.split("\n## ", 1)[0]
+
+
+def _rendered(inputs: Any) -> tuple[dict[str, Any], str]:
+    summary = compute_report(inputs).summary
+    return summary, render_summary(summary)
+
+
+@pytest.mark.parametrize(
+    ("info", "where"),
+    [
+        (RERANKER_INFO, "NVIDIA GeForce RTX 3060 Laptop GPU"),
+        ({**RERANKER_INFO, "device": "cpu", "device_name": "cpu", "dtype": "float32"}, "cpu"),
+    ],
+)
+def test_latency_note_names_local_reranker_device(
+    dictionary: Dictionary, info: dict[str, Any], where: str
+) -> None:
+    """AC-6.3: the Latency section says the reranker runs locally, on which device; the model name adds
+    no recipe text to the committed summary."""
+    summary, markdown = _rendered(report_inputs(dictionary, reranker=info))
+    assert f"the reranker runs locally on {where}" in _section(markdown, "Latency")
+    texts = {q.text for q in report_inputs(dictionary).queries}
+    assert summary_has_no_recipe_text(summary, TITLES.values(), allowed_texts=texts) == []
+    _, plain = _rendered(report_inputs(dictionary))
+    assert "the reranker runs locally" not in plain
+
+
+def test_cost_section_sc008_line_test_runs(dictionary: Dictionary) -> None:
+    """AC-6.3, AC-9.2: a test run's Cost section judges SC-008 on the summed call cost; a dev run's
+    does not."""
+    _, cheap = _rendered(report_inputs(dictionary, llm_cost_rows=[("v1", 0.2), ("v0_titan", 0.001)]))
+    assert "SC-008 (≤ 10 USD): pass" in _section(cheap, "Cost")
+    _, dear = _rendered(report_inputs(dictionary, llm_cost_rows=[("v1", 6.0), ("v0_titan", 4.5)]))
+    assert "SC-008 (≤ 10 USD): fail" in _section(dear, "Cost")
+    _, dev = _rendered(report_inputs(dictionary, split="dev"))
+    assert "SC-008" not in dev
+
+
+def test_supersedes_note(dictionary: Dictionary, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-6.3: `report results --supersedes RUN_ID` adds a note that the named run's numbers were
+    preliminary and are superseded."""
+    old = "test-ee37d755-a0b0d77d"
+    args = cli.build_parser().parse_args(
+        ["--data-dir", str(tmp_path), "report", "results", "--run", "test-aaaa1111-bbbb2222",
+         "--supersedes", old]
+    )  # fmt: skip
+    monkeypatch.setattr(metrics_commands, "assert_frozen", lambda settings: None)
+    # run through the command with a fake loader, so no database is needed
+    metrics_commands.results_command(
+        args,
+        get_settings(env_file=None),
+        load=lambda *a, **k: report_inputs(dictionary),
+        summary_dir=tmp_path / "results",
+    )
+    written = json.loads((tmp_path / "results" / "test-aaaa1111-bbbb2222.json").read_text(encoding="utf-8"))
+    (note,) = [n for n in written["notes"] if old in n]
+    assert "preliminary" in note.lower()
+    assert "supersede" in note.lower()
+
+
+def test_old_summary_without_reranker_or_with_hosting_renders(dictionary: Dictionary) -> None:
+    """F8: summaries written before this feature still render: no reranker information, or a leftover
+    `reranker_hosting` block."""
+    summary = dict(compute_report(report_inputs(dictionary)).summary)
+    summary.pop("reranker", None)
+    assert render_summary(summary).startswith("# Results")
+    summary["reranker_hosting"] = {"sessions": 1, "cost_usd": 2.5, "uptime_s": 900}
+    assert render_summary(summary).startswith("# Results")

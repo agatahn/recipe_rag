@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from reranker_env import fake_reranker_env
 
 from recipes_rag.config import Settings, get_settings
 from recipes_rag.errors import EvalInputError, VariantConfigError
@@ -26,6 +27,7 @@ from recipes_rag.eval.runs.freeze import (
     write_variant_freeze,
 )
 from recipes_rag.variants import config as variant_config_module
+from recipes_rag.variants.registry import VARIANTS
 
 FREE = ["v0_bge", "v0_titan", "v0_qwen", "v1_no_rerank"]
 
@@ -49,6 +51,7 @@ class FakeGit:
 def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.delenv("AWS_PROFILE", raising=False)
     monkeypatch.setattr(variant_config_module, "cached_revision", lambda model_id: "rev")
+    fake_reranker_env(monkeypatch, usable=False)  # the freeze tests never depend on a real GPU
     return get_settings(env_file=None)
 
 
@@ -87,9 +90,11 @@ def test_dirty_paths_are_listed() -> None:
     assert dirty_paths(git) == ["src/recipes_rag/core/pipeline.py"]
 
 
-def test_without_a_reranker_only_the_free_variants_are_available(settings: Settings) -> None:
-    # Reranked variants stay unavailable until the local pre-flight check exists (T-14).
-    assert available_variants(settings) == tuple(FREE)
+def test_available_variants_from_local_check(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-4.3: reranked variants are available exactly when the local reranker passes its pre-flight."""
+    assert available_variants(settings) == tuple(FREE)  # the fixture's check fails
+    fake_reranker_env(monkeypatch, usable=True)
+    assert available_variants(settings) == tuple(VARIANTS)
 
 
 def test_find_dev_runs_takes_the_latest_complete_run_under_the_fingerprint(tmp_path: Path) -> None:
