@@ -18,7 +18,7 @@ from recipes_rag.core.answer import Answer
 from recipes_rag.core.embeddings.models import EmbeddingModel
 from recipes_rag.core.parser import ParsedQuery
 from recipes_rag.core.pipeline import PipelineDeps, PipelineResult, Trace, VariantOutput
-from recipes_rag.core.rerank import RerankOutcome, RerankResult
+from recipes_rag.core.rerank import RerankerInfo, RerankOutcome, RerankResult
 from recipes_rag.core.search import RecipeDoc, SearchHit
 from recipes_rag.core.topics import load_topics
 from recipes_rag.dictionary import load_dictionary
@@ -358,3 +358,16 @@ def test_summary_has_reranker_info_and_truncation(
     assert reranked > 0
     assert data["rerank_truncated"] == 2 * reranked
     assert json.loads(json.dumps(data))["reranker"] == info
+
+
+@pytest.mark.parametrize(("reranked_done", "recorded"), [(True, False), (False, True)])
+def test_the_summary_names_a_reranker_only_when_reranked_pairs_are_pending(
+    settings, calls: Calls, reranked_done: bool, recorded: bool
+) -> None:
+    info = RerankerInfo("m", "r", "cpu", "cpu", "float32", 4096, 16, None, None)
+    stored = {(q.query_id, "v1") for q in QUERIES} if reranked_done else set()
+    run = plan(
+        settings, variants=("v1", "v0_bge"), reranker_available=True, reranker=info,
+        resume="dev-old-run", stored=stored,
+    )  # fmt: skip
+    assert (execute(run, DEPS, calls.sink).reranker is not None) is recorded

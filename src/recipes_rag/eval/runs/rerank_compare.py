@@ -34,7 +34,8 @@ from recipes_rag.variants.registry import VARIANTS
 log = logging.getLogger(__name__)
 
 DEVICE_DTYPES = {"cpu": "float32", "cuda": "float16"}  # D-16
-SAME_RERANKER_FIELDS = ("model_id", "revision", "max_length")  # device and dtype are what is compared
+# device and dtype are what is compared
+SAME_RERANKER_FIELDS = ("model_id", "revision", "max_length", "instruction_sha256")
 
 SELECT_TRACES = (
     "SELECT query_id, trace FROM eval.result_traces WHERE run_id = %s AND variant = %s ORDER BY query_id"

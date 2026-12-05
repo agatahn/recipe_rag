@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from recipes_rag.config import Settings
 from recipes_rag.core.pipeline import PipelineDeps, PipelineResult
@@ -30,6 +31,8 @@ from recipes_rag.variants.deps import build_deps
 from recipes_rag.variants.registry import VARIANTS, VariantSpec
 
 log = logging.getLogger(__name__)
+
+RERANKER_IDENTITY = ("model_id", "revision", "device", "dtype", "max_length")
 
 type Builder = Callable[..., PipelineDeps]
 # (the passed reranker check, why the reranker is unusable) -> plan
@@ -141,7 +144,7 @@ def _build_deps_for(
     dependencies are None when the re-plan leaves nothing to run.
     """
     try:
-        return plan, build(settings, [VARIANTS[n] for n in plan.variants])
+        return plan, build(settings, [VARIANTS[n] for n in plan.pending_variants])
     except RerankerUnavailableError as exc:
         if plan.split == "test":
             raise
@@ -149,16 +152,16 @@ def _build_deps_for(
     _log_refused(plan)
     if not plan.pending:
         return plan, None
-    return plan, build(settings, [VARIANTS[n] for n in plan.variants])
+    return plan, build(settings, [VARIANTS[n] for n in plan.pending_variants])
 
 
 def _require_reranker(plan: RunPlan, deps: PipelineDeps) -> None:
     """Refuse a test run whose reranked variants got no reranker, before any query (D-17).
 
-    Only an explicit None means "not built": `build_deps` returns that when its own check fails.
+    `build_deps` returns no reranker when its own check fails.
     """
-    reranked = any(VARIANTS[n].requires_reranker for n in plan.variants)
-    if plan.split == "test" and reranked and getattr(deps, "reranker", True) is None:
+    reranked = any(VARIANTS[n].requires_reranker for n in plan.pending_variants)
+    if plan.split == "test" and reranked and deps.reranker is None:
         raise RerankerUnavailableError("the test run is refused: no reranker was built")
 
 
@@ -177,7 +180,7 @@ def run_command(
     replan = _planner(args, settings, names, git)
     reranker, problem = _check_reranker(settings, names)
     plan = replan(reranker, problem)
-    if args.split == "test" and problem is not None:
+    if args.split == "test" and plan.refused:
         raise RerankerUnavailableError(f"the test run is refused: {problem}")
     _log_refused(plan)
     if not plan.pending:
@@ -204,9 +207,19 @@ def _add_run_history(summary: RunSummary, settings: Settings, reports_dir: Path)
     with connect(settings) as conn:
         summary.cost_usd = round(run_cost_usd(conn, summary.run_id), 6)
         summary.rerank_truncated = run_rerank_truncated(conn, summary.run_id)
-    if summary.reranker is None:
-        earlier = read_summary(reports_dir, summary.run_id)
-        summary.reranker = None if earlier is None else earlier.get("reranker")
+    earlier = read_summary(reports_dir, summary.run_id)
+    before = None if earlier is None else earlier.get("reranker")
+    if summary.reranker is None:  # this session reranked nothing
+        summary.reranker = before
+    elif before is not None:
+        _warn_if_reranker_changed(summary.run_id, before, summary.reranker)
+
+
+def _warn_if_reranker_changed(run_id: str, before: Mapping[str, Any], now: Mapping[str, Any]) -> None:
+    old = {name: before.get(name) for name in RERANKER_IDENTITY}
+    new = {name: now.get(name) for name in RERANKER_IDENTITY}
+    if old != new:
+        log.warning("run %s: reranker changed from %s to %s; the new one is stored", run_id, old, new)
 
 
 def _finish(summary: RunSummary, settings: Settings, data_dir: Path) -> bool:

@@ -138,7 +138,10 @@ def test_a_run_without_reranked_traces_is_an_error(env: Env) -> None:
         env.run()
 
 
-@pytest.mark.parametrize(("name", "value"), [("model_id", "other"), ("revision", "old"), ("max_length", 512)])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("model_id", "other"), ("revision", "old"), ("max_length", 512), ("instruction_sha256", "abc")],
+)
 def test_another_reranker_than_the_runs_is_refused(env: Env, name: str, value: object) -> None:
     env.write_summary(**{name: value})
     with pytest.raises(RecipesRagError, match=rf"{name}: run {value!r}, now "):

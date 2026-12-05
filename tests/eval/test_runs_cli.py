@@ -139,7 +139,7 @@ class RunHarness:
         self.built.append(tuple(s.name for s in specs))
         if self.load_fails and any(s.rerank for s in specs):
             raise RerankerUnavailableError("cannot load the reranker model: weights are missing")
-        return SimpleNamespace(close=lambda: None, reranker_info=None)
+        return SimpleNamespace(close=lambda: None, reranker_info=None, reranker=object())
 
     def preflight(self, settings: Any, models: Any) -> list[str]:
         self.preflights += 1
@@ -251,3 +251,37 @@ def test_a_test_run_without_a_built_reranker_is_refused_before_any_query(
         harness.run("--split", "test", "--variant", "v1", "--variant", "v0_bge")
     assert harness.plans == []
     assert closed == [True]
+
+
+def _store(monkeypatch: pytest.MonkeyPatch, split: str, *variants: str) -> None:
+    """Every pair of `split` for `variants` already has a stored result."""
+    _, queries = commands.files.read_queries_file(commands.paths.QUERIES_PATH)
+    done = {(q.query_id, v) for q in queries if q.split == split for v in variants}
+    monkeypatch.setattr(commands, "connect", lambda settings: nullcontext())
+    monkeypatch.setattr(commands, "stored_pairs", lambda conn, run_id: done)
+
+
+def test_a_resume_with_every_pair_stored_succeeds_without_a_usable_reranker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_reranker_env(monkeypatch, usable=False)
+    harness = RunHarness(monkeypatch, tmp_path)
+    _store(monkeypatch, "dev", "v1", "v1_no_rerank")
+    assert harness.run("--split", "dev", "--variant", "v1", "--variant", "v1_no_rerank", "--resume", "dev-x")
+    assert harness.run("--split", "dev", "--variant", "v1", "--resume", "dev-x")
+    assert (harness.built, harness.plans) == ([], [])
+
+
+@pytest.mark.parametrize("split", ["dev", "test"])
+@pytest.mark.parametrize("usable", [False, True])
+def test_a_resume_with_stored_reranked_pairs_runs_the_rest_without_the_reranker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, split: str, usable: bool
+) -> None:
+    fake_reranker_env(monkeypatch, usable=usable)
+    harness = RunHarness(monkeypatch, tmp_path, load_fails=True)
+    _store(monkeypatch, split, "v1")
+    assert harness.run("--split", split, "--variant", "v1", "--variant", "v0_bge", "--resume", f"{split}-x")
+    (plan,) = harness.plans
+    assert dict(plan.refused) == {}
+    assert plan.pending_variants == ("v0_bge",)
+    assert harness.built == [("v0_bge",)]

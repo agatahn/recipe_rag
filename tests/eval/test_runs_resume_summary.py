@@ -54,3 +54,24 @@ def test_a_new_reranker_block_replaces_the_earlier_one(
     finish(monkeypatch, tmp_path, reranker=dict(EARLIER))
     newer = {**EARLIER, "revision": "r2"}
     assert finish(monkeypatch, tmp_path, reranker=newer)["reranker"] == newer
+
+
+@pytest.mark.parametrize("name", ["model_id", "revision", "device", "dtype", "max_length"])
+def test_a_changed_reranker_is_warned_about_with_both_values(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    finish(monkeypatch, tmp_path, reranker={**EARLIER, name: "before-value"})
+    with caplog.at_level("WARNING"):
+        finish(monkeypatch, tmp_path, reranker={**EARLIER, name: "now-value"})
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert "before-value" in warning
+    assert "now-value" in warning
+
+
+def test_the_same_reranker_is_not_warned_about(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    finish(monkeypatch, tmp_path, reranker=dict(EARLIER))
+    with caplog.at_level("WARNING"):
+        finish(monkeypatch, tmp_path, reranker={**EARLIER, "batch_size": 8})
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
