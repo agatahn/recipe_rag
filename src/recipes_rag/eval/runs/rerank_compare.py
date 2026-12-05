@@ -10,6 +10,7 @@ import argparse
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 from psycopg import Connection
@@ -19,17 +20,21 @@ from recipes_rag.core.llm_calls import ModelCall
 from recipes_rag.core.rerank import (
     LocalCrossEncoderReranker,
     Reranker,
+    RerankerInfo,
     RerankResult,
     check_local_reranker,
 )
 from recipes_rag.core.search import fetch_texts
 from recipes_rag.db import connect
 from recipes_rag.errors import EvalInputError
+from recipes_rag.eval import paths
+from recipes_rag.eval.runs.runner import read_summary
 from recipes_rag.variants.registry import VARIANTS
 
 log = logging.getLogger(__name__)
 
 DEVICE_DTYPES = {"cpu": "float32", "cuda": "float16"}  # D-16
+SAME_RERANKER_FIELDS = ("model_id", "revision", "max_length")  # device and dtype are what is compared
 
 SELECT_TRACES = (
     "SELECT query_id, trace FROM eval.result_traces WHERE run_id = %s AND variant = %s ORDER BY query_id"
@@ -114,9 +119,36 @@ def _discard(call: ModelCall) -> None:
     """Record nothing: these calls must not be added to the original run's `llm_calls`."""
 
 
-def _build_reranker(settings: Settings, device: str) -> Reranker:
+def _recorded_reranker(reports_dir: Path, run_id: str) -> Mapping[str, Any] | None:
+    """The reranker the run summary names; None (with a warning) when it cannot be told."""
+    summary = read_summary(reports_dir, run_id)
+    recorded = None if summary is None else summary.get("reranker")
+    if recorded is None:
+        log.warning(
+            "no reranker recorded for run %s in %s: cannot check that the same model is compared",
+            run_id, reports_dir,
+        )  # fmt: skip
+    return recorded
+
+
+def _check_same_reranker(info: RerankerInfo, recorded: Mapping[str, Any], run_id: str) -> None:
+    now = asdict(info)
+    differing = [
+        f"{name}: run {recorded.get(name)!r}, now {now[name]!r}"
+        for name in SAME_RERANKER_FIELDS
+        if recorded.get(name) != now[name]
+    ]
+    if differing:
+        raise EvalInputError(f"run {run_id} used another reranker ({'; '.join(differing)})")
+
+
+def _build_reranker(
+    settings: Settings, device: str, recorded: Mapping[str, Any] | None, run_id: str
+) -> Reranker:
     chosen = settings.model_copy(update={"reranker_device": device, "reranker_dtype": DEVICE_DTYPES[device]})
     info = check_local_reranker(chosen)
+    if recorded is not None:
+        _check_same_reranker(info, recorded, run_id)
     log.info("reranking with %s on %s (%s)", info.model_id, info.device_name, info.dtype)
     return LocalCrossEncoderReranker(chosen, recorder=_discard)
 
@@ -141,7 +173,8 @@ def run_rerank_compare(args: argparse.Namespace, settings: Settings) -> bool:
     with connect(settings) as conn:
         traces = _load_traces(conn, args.run_id, args.variant)
         texts = _load_texts(conn, traces)
-    reranker = _build_reranker(settings, args.device)
+    recorded = _recorded_reranker(paths.reports_dir(args.data_dir), args.run_id)
+    reranker = _build_reranker(settings, args.device, recorded, args.run_id)
     found = compare_run(
         traces, texts, reranker, final_k=settings.final_k, run_id=args.run_id, variant=args.variant
     )

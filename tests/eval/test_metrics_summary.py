@@ -271,3 +271,12 @@ def test_old_summary_without_reranker_or_with_hosting_renders(dictionary: Dictio
     assert render_summary(summary).startswith("# Results")
     summary["reranker_hosting"] = {"sessions": 1, "cost_usd": 2.5, "uptime_s": 900}
     assert render_summary(summary).startswith("# Results")
+
+
+def test_sc008_judges_the_cost_of_the_run_alone(dictionary: Dictionary) -> None:
+    """AC-9.2: with `run_cost_usd` known, the cost rows (which hold the `--with` runs) do not count."""
+    dear_rows = [("v1", 6.0), ("v0_titan", 4.5)]
+    _, passing = _rendered(report_inputs(dictionary, run_cost_usd=0.2, llm_cost_rows=dear_rows))
+    assert "SC-008 (≤ 10 USD): pass" in _section(passing, "Cost")
+    _, failing = _rendered(report_inputs(dictionary, run_cost_usd=10.5, llm_cost_rows=[("v1", 0.2)]))
+    assert "SC-008 (≤ 10 USD): fail" in _section(failing, "Cost")

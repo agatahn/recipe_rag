@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
-from recipes_rag.eval.metrics.data import dev_runs_before
+import pytest
+
+from recipes_rag.eval.metrics.data import _run_summary, dev_runs_before  # pyright: ignore[reportPrivateUsage]
 
 RUNS = [
     "dev-4c231505-8d2edf7-20261115T103619Z",
@@ -29,3 +32,12 @@ def test_a_run_started_exactly_at_the_freeze_is_not_before_it() -> None:
 
 def test_a_repeated_run_id_counts_once() -> None:
     assert dev_runs_before([RUNS[0], RUNS[0]], "2026-11-16T00:00:00+00:00") == 1
+
+
+def test_a_test_run_without_a_summary_file_warns(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING"):
+        assert _run_summary(tmp_path, "dev-x") == {}
+    assert caplog.text == ""
+    with caplog.at_level("WARNING"):
+        assert _run_summary(tmp_path, "test-x") == {}
+    assert "run_test-x.json" in caplog.text

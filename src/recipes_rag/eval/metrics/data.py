@@ -6,7 +6,6 @@ thresholds and per-diet judge choice are the frozen ones (FR-036); the caller ch
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import tomllib
@@ -34,6 +33,7 @@ from recipes_rag.eval.queries import files
 from recipes_rag.eval.queries.model import EvalQuery
 from recipes_rag.eval.reference import POOL_DEPTH
 from recipes_rag.eval.runs import freeze as variant_freeze
+from recipes_rag.eval.runs.runner import read_summary
 from recipes_rag.eval.store import read_system_tags
 from recipes_rag.eval.validation.thresholds import read_thresholds
 from recipes_rag.index.runs import load_runs
@@ -172,10 +172,14 @@ def _storage(conn: Connection) -> dict[str, int]:
 
 def _run_summary(reports_dir: Path, run_id: str) -> Mapping[str, Any]:
     """The summary file the runner wrote for the run; empty when there is none."""
-    path = reports_dir / f"run_{run_id}.json"
-    if not path.is_file():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
+    summary = read_summary(reports_dir, run_id)
+    if summary is not None:
+        return summary
+    if run_split(run_id) == "test":
+        log.warning(
+            "no run_%s.json in %s: the report will lack the fingerprint and the reranker", run_id, reports_dir
+        )
+    return {}
 
 
 def load_inputs(

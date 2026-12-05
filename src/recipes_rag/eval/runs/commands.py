@@ -17,8 +17,15 @@ from recipes_rag.eval.freeze import assert_frozen
 from recipes_rag.eval.queries import files
 from recipes_rag.eval.runs import freeze as variant_freeze
 from recipes_rag.eval.runs.preflight import preflight, required_models
-from recipes_rag.eval.runs.runner import RunPlan, RunSummary, execute, plan_run, write_summary
-from recipes_rag.eval.runs.store import record_pair, run_cost_usd, stored_pairs
+from recipes_rag.eval.runs.runner import (
+    RunPlan,
+    RunSummary,
+    execute,
+    plan_run,
+    read_summary,
+    write_summary,
+)
+from recipes_rag.eval.runs.store import record_pair, run_cost_usd, run_rerank_truncated, stored_pairs
 from recipes_rag.variants.deps import build_deps
 from recipes_rag.variants.registry import VARIANTS, VariantSpec
 
@@ -113,9 +120,13 @@ def _log_refused(plan: RunPlan) -> None:
 
 
 def _without_work(plan: RunPlan) -> bool:
-    """The result of a plan with no pending pair: a failure when every variant is refused."""
+    """The result of a plan with no pending pair: a failure when any variant is refused."""
     if not plan.variants:
         log.error("every selected variant is refused: nothing to run")
+        return False
+    if plan.refused:
+        reasons = "; ".join(f"{name}: {why}" for name, why in plan.refused.items())
+        log.error("nothing to run, but some selected variants are refused: %s", reasons)
         return False
     log.info("nothing to run: every selected pair has a stored result")
     return True
@@ -139,6 +150,16 @@ def _build_deps_for(
     if not plan.pending:
         return plan, None
     return plan, build(settings, [VARIANTS[n] for n in plan.variants])
+
+
+def _require_reranker(plan: RunPlan, deps: PipelineDeps) -> None:
+    """Refuse a test run whose reranked variants got no reranker, before any query (D-17).
+
+    Only an explicit None means "not built": `build_deps` returns that when its own check fails.
+    """
+    reranked = any(VARIANTS[n].requires_reranker for n in plan.variants)
+    if plan.split == "test" and reranked and getattr(deps, "reranker", True) is None:
+        raise RerankerUnavailableError("the test run is refused: no reranker was built")
 
 
 def run_command(
@@ -167,6 +188,7 @@ def run_command(
     if deps is None:
         return _without_work(plan)
     try:
+        _require_reranker(plan, deps)
         log.info(
             "run %s: %d pairs, %d at a time%s", plan.run_id, len(plan.pending), plan.concurrency,
             " (dirty tree)" if plan.dirty else "",
@@ -177,10 +199,20 @@ def run_command(
     return _finish(summary, settings, Path(args.data_dir))
 
 
-def _finish(summary: RunSummary, settings: Settings, data_dir: Path) -> bool:
+def _add_run_history(summary: RunSummary, settings: Settings, reports_dir: Path) -> None:
+    """Make the summary cover the whole run, not only this session: a resume must not lose data."""
     with connect(settings) as conn:
         summary.cost_usd = round(run_cost_usd(conn, summary.run_id), 6)
-    path = write_summary(summary, paths.reports_dir(data_dir))
+        summary.rerank_truncated = run_rerank_truncated(conn, summary.run_id)
+    if summary.reranker is None:
+        earlier = read_summary(reports_dir, summary.run_id)
+        summary.reranker = None if earlier is None else earlier.get("reranker")
+
+
+def _finish(summary: RunSummary, settings: Settings, data_dir: Path) -> bool:
+    reports_dir = paths.reports_dir(data_dir)
+    _add_run_history(summary, settings, reports_dir)
+    path = write_summary(summary, reports_dir)
     for variant, counts in summary.counts.items():
         log.info("%-14s %s", variant, counts)
     log.info("cost %.4f USD, %.1f s; summary %s", summary.cost_usd, summary.duration_s, path)

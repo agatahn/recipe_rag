@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -213,3 +214,40 @@ def test_load_failure_refuses_reranked_on_dev_and_whole_test_run(
     with pytest.raises(RecipesRagError, match="weights are missing"):
         test_run.run("--split", "test", "--variant", "v1", "--variant", "v0_bge")
     assert test_run.plans == []
+
+
+def test_a_resume_with_nothing_pending_and_refused_variants_fails_with_the_reasons(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake_reranker_env(monkeypatch, usable=False)
+    harness = RunHarness(monkeypatch, tmp_path)
+    _, queries = commands.files.read_queries_file(commands.paths.QUERIES_PATH)
+    done = {(q.query_id, "v1_no_rerank") for q in queries if q.split == "dev"}
+    monkeypatch.setattr(commands, "connect", lambda settings: nullcontext())
+    monkeypatch.setattr(commands, "stored_pairs", lambda conn, run_id: done)
+    with caplog.at_level("INFO"):
+        ok = harness.run(
+            "--split", "dev", "--variant", "v1", "--variant", "v1_no_rerank", "--resume", "dev-x"
+        )
+    assert ok is False
+    assert "every selected pair has a stored result" not in caplog.text
+    (error,) = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert "v1: " in error
+    assert "cuda" in error.lower()
+    assert (harness.built, harness.plans) == ([], [])
+
+
+def test_a_test_run_without_a_built_reranker_is_refused_before_any_query(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """D-17: the check passed, but the dependencies came without a reranker."""
+    fake_reranker_env(monkeypatch, usable=True)
+    harness = RunHarness(monkeypatch, tmp_path)
+    closed: list[bool] = []
+    monkeypatch.setattr(
+        harness, "build", lambda s, specs: SimpleNamespace(close=lambda: closed.append(True), reranker=None)
+    )
+    with pytest.raises(RerankerUnavailableError, match="no reranker was built"):
+        harness.run("--split", "test", "--variant", "v1", "--variant", "v0_bge")
+    assert harness.plans == []
+    assert closed == [True]

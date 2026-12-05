@@ -237,8 +237,20 @@ def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
     return summary
 
 
+def summary_path(reports_dir: Path, run_id: str) -> Path:
+    return reports_dir / f"run_{run_id}.json"
+
+
+def read_summary(reports_dir: Path, run_id: str) -> Mapping[str, Any] | None:
+    """The summary file written for the run; None when there is none."""
+    path = summary_path(reports_dir, run_id)
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def write_summary(summary: RunSummary, reports_dir: Path) -> Path:
     reports_dir.mkdir(parents=True, exist_ok=True)
-    path = reports_dir / f"run_{summary.run_id}.json"
+    path = summary_path(reports_dir, summary.run_id)
     path.write_text(json.dumps(summary.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path

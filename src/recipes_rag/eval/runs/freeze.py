@@ -74,7 +74,7 @@ def available_variants(settings: Settings) -> tuple[str, ...]:
         check_local_reranker(settings)
         has_reranker = True
     except RerankerUnavailableError as exc:
-        log.info("reranked variants are not available: %s", exc)
+        log.warning("reranked variants are not included: %s", exc)
         has_reranker = False
     return tuple(n for n, s in VARIANTS.items() if has_reranker or not s.requires_reranker)
 

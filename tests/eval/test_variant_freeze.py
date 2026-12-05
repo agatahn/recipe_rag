@@ -272,3 +272,10 @@ def test_a_freeze_refuses_a_v1_run_made_before_a_parser_change(settings: Setting
     )
     with pytest.raises(VariantConfigError, match="v1_no_rerank"):
         write_variant_freeze(settings, "first", **freeze_args(settings, tmp_path, FakeGit()))  # pyright: ignore[reportArgumentType]
+
+
+def test_a_failing_reranker_check_is_a_warning(settings: Settings, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING"):
+        available_variants(settings)
+    (record,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert "reranked variants are not included" in record.getMessage()
