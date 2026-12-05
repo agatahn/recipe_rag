@@ -332,8 +332,8 @@ def _notes(inputs: ReportInputs, low_supply: Sequence[str], preliminary: bool) -
         "Queries with supply D below "
         f"{MIN_SUPPLY} (low supply): {', '.join(low_supply) if low_supply else 'none'}.",
         "Tuning on the dev split changed only V1 parts (parser prompt, answer prompt, fusion constant, "
-        f"channel depth, fused depth); only V1 has tunable parts, V0 has none. {inputs.dev_run_count} dev "
-        "runs were made before the variant freeze.",
+        f"channel depth, fused depth, and the choice of the reranker model); only V1 has tunable parts, "
+        f"V0 has none. {inputs.dev_run_count} dev runs were made before the variant freeze.",
         f"Latency was measured on {inputs.environment}; retried calls are included.",
         "A report is a snapshot: later runs do not change it.",
     ]

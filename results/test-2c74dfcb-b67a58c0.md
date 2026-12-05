@@ -6,7 +6,7 @@ Constraint and topic judgments come from judges validated on stage 1 (about 40 r
 
 - The test split has only three `empty` queries, so counts and shares on them are coarse.
 - Queries with supply D below 10 (low supply): test-feasible-04, test-feasible-05, test-feasible-11, test-feasible-14, test-feasible-17, test-feasible-19, test-feasible-22, test-feasible-29, test-feasible-39.
-- Tuning on the dev split changed only V1 parts (parser prompt, answer prompt, fusion constant, channel depth, fused depth); only V1 has tunable parts, V0 has none. 5 dev runs were made before the variant freeze.
+- Tuning on the dev split changed only V1 parts (parser prompt, answer prompt, fusion constant, channel depth, fused depth, and the choice of the reranker model); only V1 has tunable parts, V0 has none. 5 dev runs were made before the variant freeze.
 - Latency was measured on the author's laptop: local PostgreSQL, the bge and Qwen query embeddings on its GPU, cloud calls from there to eu-north-1; retried calls are included.
 - A report is a snapshot: later runs do not change it.
 - The numbers of run test-ee37d755-a0b0d77d were preliminary; this report supersedes them.
