@@ -81,9 +81,10 @@ not the RecipeNLG corpus or the models used, which keep their own terms.
 
 ## Setup
 
-Requirements: Python 3.12 with [uv](https://docs.astral.sh/uv/), Docker, and for the Titan
-embeddings an AWS account with Bedrock access to Titan Text Embeddings V2 in eu-north-1 (the
-project's AWS Region; override with `AWS_REGION`).
+Requirements: Python 3.12 with [uv](https://docs.astral.sh/uv/), Docker, and an AWS account with
+Bedrock access in eu-north-1 (the project's AWS Region) to Titan Text Embeddings V2 (embeddings) and
+Claude Haiku 4.5 (the V1 parser and the answers). The reranked variants, `v1` included, use a CUDA GPU
+by default; without one, set the two CPU settings described under "Reranker" below.
 
 ```
 uv sync --extra local          # --extra local adds sentence-transformers/torch for bge, Qwen3 and the reranker
@@ -184,8 +185,9 @@ and the full recipe text (maximum length 4096 tokens; the longest recipe is abou
   returned the same 10 recipes as the GPU, in a different order for 2.
 - **No fallback.** An offline check runs before any query. If the model is not downloaded or the device
   is unusable, a dev run refuses the reranked variants and runs the others, and a test run is refused
-  as a whole. The device is never switched silently.
-- **Model choice.** Made on 8 feasible dev queries with a rule fixed beforehand: reranking p95 at most
+  as a whole (except a resumed one with no reranked query left to run). The device is never switched
+  silently.
+- **Model choice.** Made on 8 feasible dev queries (local dev runs, not in `results/`) with a rule fixed beforehand: reranking p95 at most
   2 s, then ranking quality. `Qwen/Qwen3-Reranker-0.6B` scored higher there (strict P@10 lower bound
   0.500 against 0.438, nDCG@10 0.597 against 0.575) but took 2.72 s at p95; Ettin took 0.97 s.
 
@@ -257,7 +259,7 @@ guarantee.
   They were kept, not replaced, because replacing them would bias the set toward easy topics; results
   are reported for all queries and for those with enough supply.
 - The pools are judged to depth 50 (100 for the low-supply queries); a recipe a variant returns outside
-  them is `unknown`, not wrong.
+  them stays `unknown`, not wrong, until the run's results are judged.
 
 ## Results
 
@@ -297,8 +299,8 @@ on the LLM parser, refused 3 of the 4. No variant refused a feasible query.
 **What to keep in mind**
 
 - The large gain of `v1` comes mainly from the SQL filter. The reranker alone (`v1` against
-  `v1_no_rerank`) adds +0.058 strict combined P@10 (95% interval -0.015 to 0.135): an exploratory
-  comparison, and not a significant difference.
+  `v1_no_rerank`) adds +0.058 strict combined P@10 (95% interval -0.015 to 0.135). This comparison is exploratory and not tested, and the interval
+  includes zero.
 - Full-text search adds almost nothing on this set (`v1` against `v1_no_fts`: +0.003).
 - `v1_oracle` is **not** an upper bound: it scores slightly below `v1`. It gets the ideal constraints,
   but also the search text and keywords written in the query file instead of the parser's; that is a
