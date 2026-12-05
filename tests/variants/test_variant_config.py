@@ -42,7 +42,7 @@ def test_same_settings_same_fingerprint(settings: Settings) -> None:
         {"answer_model_id": "eu.anthropic.claude-sonnet-4-6"},
         {"parser_model_id": "eu.anthropic.claude-sonnet-4-6"},
         {"reranker_model_id": "Qwen/Qwen3-Reranker-0.6B"},
-        {"reranker_dtype": "float16"},
+        {"reranker_dtype": "float32"},
     ],
 )
 def test_a_setting_change_changes_the_fingerprint(settings: Settings, change: dict[str, object]) -> None:
@@ -141,7 +141,7 @@ def _reranked() -> set[str]:
         {"reranker_model_id": QWEN_RERANKER},
         {"reranker_revision": "0123456789abcdef"},
         {"reranker_device": "cpu"},
-        {"reranker_dtype": "float16"},
+        {"reranker_dtype": "float32"},
         {"reranker_max_length": 1024},
         {"reranker_batch_size": 4},
     ],

@@ -227,27 +227,27 @@ SAGEMAKER_SETTINGS = (
 
 
 def test_reranker_settings_defaults_and_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    """AC-2.1 (device values), D-05, D-12: the local reranker runs on `cuda` by default in fp32; `cpu`
-    and fp16 weights are accepted; `auto` is not a device (no hidden fallback, D-06)."""
+    """AC-2.1 (device values), D-05, D-16: the local reranker runs on `cuda` by default with fp16
+    weights; `cpu` with fp32 is accepted; `auto` is not a device (no hidden fallback, D-06)."""
     settings = get_settings(env_file=None)
     assert settings.reranker_backend == "local"
     assert settings.reranker_model_id == "cross-encoder/ettin-reranker-150m-v1"
     assert settings.reranker_revision is None  # the cached snapshot
     assert settings.reranker_device == "cuda"
-    assert settings.reranker_dtype == "float32"
+    assert settings.reranker_dtype == "float16"
     assert settings.reranker_max_length == 4096  # covers the longest stored recipe (spike T-01)
     assert settings.reranker_batch_size == 16
 
     monkeypatch.setenv("RECIPES_RAG_RERANKER_MODEL_ID", "Qwen/Qwen3-Reranker-0.6B")
     monkeypatch.setenv("RECIPES_RAG_RERANKER_REVISION", "e61197ed45024b0ed8a2d74b80b4d909f1255473")
     monkeypatch.setenv("RECIPES_RAG_RERANKER_DEVICE", "cpu")
-    monkeypatch.setenv("RECIPES_RAG_RERANKER_DTYPE", "float16")
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_DTYPE", "float32")
     monkeypatch.setenv("RECIPES_RAG_RERANKER_MAX_LENGTH", "1024")
     monkeypatch.setenv("RECIPES_RAG_RERANKER_BATCH_SIZE", "4")
     changed = get_settings(env_file=None)
     assert changed.reranker_model_id == "Qwen/Qwen3-Reranker-0.6B"
     assert changed.reranker_revision == "e61197ed45024b0ed8a2d74b80b4d909f1255473"
-    assert (changed.reranker_device, changed.reranker_dtype) == ("cpu", "float16")
+    assert (changed.reranker_device, changed.reranker_dtype) == ("cpu", "float32")
     assert (changed.reranker_max_length, changed.reranker_batch_size) == (1024, 4)
 
 
@@ -276,3 +276,13 @@ def test_sagemaker_settings_removed() -> None:
     present = set(Settings.model_fields)
     assert present.isdisjoint(SAGEMAKER_SETTINGS)
     assert not [name for name in present if "sagemaker" in name or "package_arn" in name]
+
+
+def test_cpu_with_float16_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-2.6, D-16: fp16 weights are for the GPU; `cpu` needs `float32` set explicitly, so no
+    configuration silently runs half precision on the CPU."""
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_DEVICE", "cpu")
+    with pytest.raises(ConfigError, match="reranker_dtype"):
+        get_settings(env_file=None)
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_DTYPE", "float32")
+    assert get_settings(env_file=None).reranker_device == "cpu"

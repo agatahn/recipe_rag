@@ -7,9 +7,9 @@ are never settings: boto3 resolves them from the environment or the named profil
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import AliasChoices, Field, ValidationError, field_validator
+from pydantic import AliasChoices, Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from recipes_rag.errors import ConfigError
@@ -68,12 +68,12 @@ class Settings(BaseSettings):
     llm_price_out_per_m_usd: float = Field(default=5.0, ge=0)
     llm_price_source: str = "Anthropic list price for Claude Haiku 4.5; eu. profile price to confirm"
 
-    # Block 5 local reranker (005-local-reranker, D-05, D-12).
+    # Block 5 local reranker (005-local-reranker, D-05, D-12, D-16).
     reranker_backend: Literal["local"] = "local"
     reranker_model_id: str = "cross-encoder/ettin-reranker-150m-v1"
     reranker_revision: str | None = None  # None = the cached snapshot
     reranker_device: Literal["cuda", "cpu"] = "cuda"  # no auto: a fallback would hide the device (D-06)
-    reranker_dtype: Literal["float32", "float16"] = "float32"
+    reranker_dtype: Literal["float32", "float16"] = "float16"  # weights; cpu needs float32 (D-16)
     reranker_max_length: int = Field(default=4096, gt=0)  # covers the longest stored recipe (spike T-01)
     reranker_batch_size: int = Field(default=16, gt=0)
     dev_concurrency: int = Field(default=4, ge=1, le=16)
@@ -84,6 +84,15 @@ class Settings(BaseSettings):
         if value != PROJECT_REGION:
             raise ValueError(f"must be {PROJECT_REGION} (the project Region); got {value!r}")
         return value
+
+    @model_validator(mode="after")
+    def _cpu_needs_float32(self) -> Self:
+        if self.reranker_device == "cpu" and self.reranker_dtype == "float16":
+            raise ValueError(
+                "reranker_dtype must be float32 when reranker_device is cpu "
+                "(fp16 weights are for the GPU only; set RECIPES_RAG_RERANKER_DTYPE=float32, D-16)"
+            )
+        return self
 
 
 def get_settings(env_file: Path | None = DEFAULT_ENV_FILE) -> Settings:
