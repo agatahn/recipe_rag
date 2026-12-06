@@ -175,7 +175,7 @@ def run_command(
 ) -> bool:
     names = _default_variants(args)
     if args.split == "test":
-        # before any model call or endpoint (R8)
+        # before any model call (R8)
         variant_freeze.assert_test_gate(settings, names, assert_eval_frozen=assert_frozen, git=git)
     replan = _planner(args, settings, names, git)
     reranker, problem = _check_reranker(settings, names)

@@ -59,8 +59,9 @@ def compare_rankings(reference: Sequence[RerankResult], other: Sequence[RerankRe
     """Compare two rankings by recipe id; scores are not compared (D-16)."""
     reference_ids = [r.recipe_id for r in reference]
     other_ids = [r.recipe_id for r in other]
-    only_reference = tuple(i for i in reference_ids if i not in set(other_ids))
-    only_other = tuple(i for i in other_ids if i not in set(reference_ids))
+    other_set, reference_set = set(other_ids), set(reference_ids)
+    only_reference = tuple(i for i in reference_ids if i not in other_set)
+    only_other = tuple(i for i in other_ids if i not in reference_set)
     return RankingComparison(
         same_set=not only_reference and not only_other,
         same_order=reference_ids == other_ids,
