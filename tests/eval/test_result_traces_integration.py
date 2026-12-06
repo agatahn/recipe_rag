@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 from recipes_rag.core.pipeline import PipelineResult, Trace, VariantOutput
-from recipes_rag.eval.runs.store import record_pair, run_cost_usd, stored_pairs
+from recipes_rag.eval.runs.store import record_pair, run_cost_usd, run_rerank_truncated, stored_pairs
 
 pytestmark = pytest.mark.integration
 
@@ -92,3 +92,12 @@ def test_run_cost_sums_the_llm_calls_of_the_run(conn: psycopg.Connection) -> Non
     conn.commit()
     assert run_cost_usd(conn, "r1") == pytest.approx(0.75)
     assert run_cost_usd(conn, "other") == 0
+
+
+def test_truncated_documents_are_summed_over_the_traces_of_the_run(conn: psycopg.Connection) -> None:
+    for variant, truncated in (("v1", 2), ("v1_no_fts", 3), ("v0_bge", None)):
+        trace = Trace(variant=variant, rerank_truncated=truncated, error="boom")
+        record_pair(conn, "r1", "dev-feasible-01", variant, PipelineResult(None, trace))
+    conn.commit()
+    assert run_rerank_truncated(conn, "r1") == 5
+    assert run_rerank_truncated(conn, "other") == 0

@@ -22,6 +22,7 @@ from typing import Any
 from recipes_rag.config import Settings
 from recipes_rag.core.parser import ParsedQuery
 from recipes_rag.core.pipeline import PipelineDeps, PipelineResult, run_query
+from recipes_rag.core.rerank import RerankerInfo
 from recipes_rag.errors import CredentialsExpiredError, EvalInputError, RerankerUnavailableError
 from recipes_rag.eval.queries.model import EvalQuery
 from recipes_rag.variants.registry import VARIANTS, VariantSpec
@@ -37,7 +38,7 @@ class RunPlan:
     run_id: str
     split: str
     variants: tuple[str, ...]  # the variants that will run
-    refused: Mapping[str, str]  # variant -> why it will not run
+    refused: Mapping[str, str]  # variant with missing pairs -> why it will not run
     queries: tuple[EvalQuery, ...]
     pending: tuple[tuple[EvalQuery, str], ...]  # pairs still to run
     concurrency: int
@@ -46,6 +47,13 @@ class RunPlan:
     dirty: bool
     resumed: bool
     variant_fingerprints: Mapping[str, str] = field(default_factory=dict)  # DP-027
+    reranker: RerankerInfo | None = None  # set only when a reranked variant will run
+
+    @property
+    def pending_variants(self) -> tuple[str, ...]:
+        """The variants this session has pairs to run for."""
+        names = {name for _, name in self.pending}
+        return tuple(n for n in self.variants if n in names)
 
 
 @dataclass
@@ -62,6 +70,8 @@ class RunSummary:
     stopped: str | None = None
     cost_usd: float = 0.0
     duration_s: float = 0.0
+    reranker: dict[str, Any] | None = None  # model, revision, device, dtype of the reranker
+    rerank_truncated: int = 0  # documents cut to fit the reranker input
 
     @property
     def complete(self) -> bool:
@@ -90,6 +100,8 @@ def plan_run(
     git_sha: str,
     dirty: bool = False,
     reranker_available: bool = False,
+    reranker_problem: str | None = None,
+    reranker: RerankerInfo | None = None,
     resume: str | None = None,
     stored: Collection[tuple[str, str]] = (),
     query_ids: Sequence[str] = (),
@@ -120,10 +132,16 @@ def plan_run(
             raise EvalInputError(f"queries not found in the {split} split: {missing}")
         selected = tuple(q for q in selected if q.query_id in set(query_ids))
 
+    why = "needs the reranker, which is not available (FR-024)"
+    if reranker_problem is not None:
+        why = f"{why}: {reranker_problem}"
+    done = set(stored)
     refused = {
-        name: "needs the reranker, which is not available (FR-024)"
+        name: why
         for name in names
-        if VARIANTS[name].requires_reranker and not reranker_available
+        if VARIANTS[name].requires_reranker
+        and not reranker_available
+        and any((q.query_id, name) not in done for q in selected)  # a finished variant needs no reranker
     }
     runnable = tuple(n for n in names if n not in refused)
 
@@ -138,7 +156,6 @@ def plan_run(
     else:
         run_id = f"dev-{fingerprint[:8]}-{git_sha[:7]}-{_timestamp(now)}"
 
-    done = set(stored)
     pending = tuple((q, n) for q in selected for n in runnable if (q.query_id, n) not in done)
     return RunPlan(
         run_id=run_id,
@@ -153,6 +170,7 @@ def plan_run(
         dirty=dirty,
         resumed=resume is not None,
         variant_fingerprints=dict(variant_fingerprints or {}),
+        reranker=reranker if any(VARIANTS[n].requires_reranker for n in runnable) else None,
     )
 
 
@@ -166,6 +184,7 @@ def override_for(spec: VariantSpec, query: EvalQuery) -> ParsedQuery | None:
 def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
     """Run the pending pairs and store each through `sink`; returns what happened."""
     started = time.perf_counter()
+    reranks = any(VARIANTS[n].requires_reranker for n in plan.pending_variants)
     summary = RunSummary(
         run_id=plan.run_id,
         split=plan.split,
@@ -173,6 +192,7 @@ def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
         pipeline_hash=plan.pipeline_hash,
         dirty=plan.dirty,
         refused_variants=dict(plan.refused),
+        reranker=asdict(plan.reranker) if reranks and plan.reranker is not None else None,
         variant_fingerprints={
             name: plan.variant_fingerprints[name]
             for name in plan.variants
@@ -205,6 +225,7 @@ def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
             return
         sink(plan.run_id, query.query_id, name, result)
         with lock:
+            summary.rerank_truncated += result.trace.rerank_truncated or 0
             if result.output is None:
                 tally[name]["failed"] += 1
                 summary.failures.append(
@@ -229,8 +250,20 @@ def execute(plan: RunPlan, deps: PipelineDeps, sink: Sink) -> RunSummary:
     return summary
 
 
+def summary_path(reports_dir: Path, run_id: str) -> Path:
+    return reports_dir / f"run_{run_id}.json"
+
+
+def read_summary(reports_dir: Path, run_id: str) -> Mapping[str, Any] | None:
+    """The summary file written for the run; None when there is none."""
+    path = summary_path(reports_dir, run_id)
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def write_summary(summary: RunSummary, reports_dir: Path) -> Path:
     reports_dir.mkdir(parents=True, exist_ok=True)
-    path = reports_dir / f"run_{summary.run_id}.json"
+    path = summary_path(reports_dir, summary.run_id)
     path.write_text(json.dumps(summary.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path

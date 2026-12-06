@@ -164,26 +164,8 @@ CREATE TABLE IF NOT EXISTS eval.results (
     PRIMARY KEY (run_id, query_id, variant)
 );
 
--- block 5: reranker endpoint sessions (system; written by core/rerank/endpoint.py, DP-023, DP-026)
-CREATE TABLE IF NOT EXISTS reranker_sessions (
-    session_id        text PRIMARY KEY,
-    endpoint_name     text NOT NULL,
-    instance_type     text NOT NULL,
-    model_package_arn text NOT NULL,
-    state             text NOT NULL CHECK (state IN ('creating', 'in_service', 'failed', 'deleted')),
-    closed_by         text CHECK (closed_by IN ('session', 'cleanup', 'time_limit', 'idle_limit')),
-    owner             text NOT NULL,                       -- host:pid of the owner process
-    created_at        timestamptz NOT NULL DEFAULT now(),
-    in_service_at     timestamptz,
-    heartbeat_at      timestamptz NOT NULL DEFAULT now(), -- the owner writes it at least every 60 s
-    last_call_at      timestamptz,                         -- last rerank call (idle limit)
-    deleted_at        timestamptz,
-    uptime_s          int,
-    cost_usd          numeric(10, 4),
-    rerank_calls      int NOT NULL DEFAULT 0,
-    run_ids           text[] NOT NULL DEFAULT '{}',
-    CHECK ((state = 'deleted') = (deleted_at IS NOT NULL))
-);
+-- 005-local-reranker (D-03): the endpoint session table of the dropped hosted reranker is removed; its rows are discarded.
+DROP TABLE IF EXISTS reranker_sessions;
 
 -- block 5: per-result traces (evaluation; written by the eval runner from the system's trace)
 CREATE TABLE IF NOT EXISTS eval.result_traces (

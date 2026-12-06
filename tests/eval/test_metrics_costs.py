@@ -16,11 +16,9 @@ from metrics_fixtures import (
 from recipes_rag.dictionary import Dictionary, Diet
 from recipes_rag.dictionary.model import RecipeTags
 from recipes_rag.eval.metrics.costs import (
-    RerankerSessionRow,
     cost_by_variant,
     embedding_maintenance,
     latency_stats,
-    reranker_hosting,
     vector_search_latency,
     wrongly_rejected,
 )
@@ -124,27 +122,6 @@ def test_embedding_maintenance_joins_storage_with_the_full_run_records() -> None
     assert rows["titan"].cost_usd == pytest.approx(1.84)
     assert rows["qwen"].recipes_per_s is None  # no record survived: "not available"
     assert rows["qwen"].storage_bytes == 205_000_000
-
-
-def test_reranker_hosting_is_an_estimate_with_its_price_source() -> None:
-    sessions = [
-        RerankerSessionRow("s1", uptime_s=3600, cost_usd=4.75, rerank_calls=200),
-        RerankerSessionRow("s2", uptime_s=1800, cost_usd=2.375, rerank_calls=100),
-    ]
-    hosting = reranker_hosting(
-        sessions, reranked_queries=150, price_source="price list", price_date="2026-11-14"
-    )
-    assert hosting.total_cost_usd == pytest.approx(7.125)
-    assert hosting.per_reranked_query_usd == pytest.approx(7.125 / 150)
-    assert hosting.estimate is True
-    assert (hosting.price_source, hosting.price_date) == ("price list", "2026-11-14")
-    assert [s.session_id for s in hosting.sessions] == ["s1", "s2"]
-
-
-def test_reranker_hosting_without_sessions_or_queries() -> None:
-    empty = reranker_hosting([], reranked_queries=0, price_source="x", price_date="y")
-    assert empty.total_cost_usd == 0.0
-    assert empty.per_reranked_query_usd is None
 
 
 def _tags(recipe_id: int, *, vegan: bool) -> RecipeTags:

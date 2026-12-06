@@ -40,20 +40,12 @@ ENV_VARS = (
     "RECIPES_RAG_LLM_PRICE_OUT_PER_M_USD",
     "RECIPES_RAG_LLM_PRICE_SOURCE",
     "RECIPES_RAG_RERANKER_BACKEND",
-    "RECIPES_RAG_RERANKER_MODEL_PACKAGE_ARN",
-    "RECIPES_RAG_RERANKER_EXECUTION_ROLE_ARN",
-    "RECIPES_RAG_RERANKER_INSTANCE_TYPE",
-    "RECIPES_RAG_RERANKER_ENDPOINT_PREFIX",
-    "RECIPES_RAG_RERANKER_READY_TIMEOUT_S",
-    "RECIPES_RAG_RERANKER_MAX_SESSION_S",
-    "RECIPES_RAG_RERANKER_IDLE_S",
-    "RECIPES_RAG_RERANKER_HEARTBEAT_S",
-    "RECIPES_RAG_RERANKER_LEFTOVER_AFTER_S",
-    "RECIPES_RAG_RERANKER_INSTANCE_PRICE_USD_H",
-    "RECIPES_RAG_RERANKER_SOFTWARE_PRICE_USD_H",
-    "RECIPES_RAG_RERANKER_PRICE_SOURCE",
-    "RECIPES_RAG_BLOCK_BUDGET_USD",
-    "RECIPES_RAG_BLOCK_STARTED_AT",
+    "RECIPES_RAG_RERANKER_MODEL_ID",
+    "RECIPES_RAG_RERANKER_REVISION",
+    "RECIPES_RAG_RERANKER_DEVICE",
+    "RECIPES_RAG_RERANKER_DTYPE",
+    "RECIPES_RAG_RERANKER_MAX_LENGTH",
+    "RECIPES_RAG_RERANKER_BATCH_SIZE",
     "RECIPES_RAG_DEV_CONCURRENCY",
     "AWS_REGION",
     "AWS_PROFILE",
@@ -181,18 +173,6 @@ def test_block5_defaults() -> None:
     )
     assert settings.answer_max_tokens == 500
     assert settings.answer_directions_chars == 600
-    assert settings.reranker_backend == "cohere_sagemaker"
-    assert settings.reranker_model_package_arn is None
-    assert settings.reranker_execution_role_arn is None
-    assert settings.reranker_instance_type == "ml.g5.xlarge"
-    assert settings.reranker_endpoint_prefix == "recipes-rag-rerank-"
-    assert settings.reranker_ready_timeout_s == 1200
-    assert settings.reranker_max_session_s == 3 * 3600
-    assert settings.reranker_idle_s == 30 * 60
-    assert settings.reranker_heartbeat_s == 60
-    assert settings.reranker_leftover_after_s == 10 * 60
-    assert settings.reranker_software_price_usd_h == 3.50
-    assert settings.block_budget_usd == 30
     assert settings.dev_concurrency == 4
 
 
@@ -209,9 +189,6 @@ def test_final_k_is_fixed(monkeypatch: pytest.MonkeyPatch) -> None:
         ("RECIPES_RAG_RRF_K", "0", "rrf_k"),
         ("RECIPES_RAG_CHANNEL_DEPTH", "5", "channel_depth"),
         ("RECIPES_RAG_FUSED_DEPTH", "5", "fused_depth"),
-        ("RECIPES_RAG_RERANKER_BACKEND", "local", "reranker_backend"),
-        ("RECIPES_RAG_RERANKER_HEARTBEAT_S", "0", "reranker_heartbeat_s"),
-        ("RECIPES_RAG_BLOCK_BUDGET_USD", "0", "block_budget_usd"),
         ("RECIPES_RAG_DEV_CONCURRENCY", "0", "dev_concurrency"),
     ],
 )
@@ -223,17 +200,89 @@ def test_invalid_block5_value_names_the_field(
         get_settings(env_file=None)
 
 
-def test_leftover_age_must_exceed_the_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A live session must never look stale between two heartbeats (DP-026)."""
-    monkeypatch.setenv("RECIPES_RAG_RERANKER_HEARTBEAT_S", "120")
-    monkeypatch.setenv("RECIPES_RAG_RERANKER_LEFTOVER_AFTER_S", "120")
-    with pytest.raises(ConfigError, match="leftover"):
-        get_settings(env_file=None)
-
-
 def test_evaluation_settings_use_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RECIPES_RAG_LLM_JUDGE_BACKEND", "bedrock")
     monkeypatch.setenv("RECIPES_RAG_LLM_JUDGE_CONCURRENCY", "16")
     settings = get_settings(env_file=None)
     assert settings.llm_judge_backend == "bedrock"
     assert settings.llm_judge_concurrency == 16
+
+
+SAGEMAKER_SETTINGS = (
+    "reranker_model_package_arn",
+    "reranker_execution_role_arn",
+    "reranker_instance_type",
+    "reranker_endpoint_prefix",
+    "reranker_ready_timeout_s",
+    "reranker_max_session_s",
+    "reranker_idle_s",
+    "reranker_heartbeat_s",
+    "reranker_leftover_after_s",
+    "reranker_instance_price_usd_h",
+    "reranker_software_price_usd_h",
+    "reranker_price_source",
+    "block_budget_usd",
+    "block_started_at",
+)
+
+
+def test_reranker_settings_defaults_and_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-2.1 (device values), D-05, D-16: the local reranker runs on `cuda` by default with fp16
+    weights; `cpu` with fp32 is accepted; `auto` is not a device (no hidden fallback, D-06)."""
+    settings = get_settings(env_file=None)
+    assert settings.reranker_backend == "local"
+    assert settings.reranker_model_id == "cross-encoder/ettin-reranker-150m-v1"
+    assert settings.reranker_revision is None  # the cached snapshot
+    assert settings.reranker_device == "cuda"
+    assert settings.reranker_dtype == "float16"
+    assert settings.reranker_max_length == 4096  # covers the longest stored recipe (spike T-01)
+    assert settings.reranker_batch_size == 16
+
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_MODEL_ID", "Qwen/Qwen3-Reranker-0.6B")
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_REVISION", "e61197ed45024b0ed8a2d74b80b4d909f1255473")
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_DEVICE", "cpu")
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_DTYPE", "float32")
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_MAX_LENGTH", "1024")
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_BATCH_SIZE", "4")
+    changed = get_settings(env_file=None)
+    assert changed.reranker_model_id == "Qwen/Qwen3-Reranker-0.6B"
+    assert changed.reranker_revision == "e61197ed45024b0ed8a2d74b80b4d909f1255473"
+    assert (changed.reranker_device, changed.reranker_dtype) == ("cpu", "float32")
+    assert (changed.reranker_max_length, changed.reranker_batch_size) == (1024, 4)
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "field"),
+    [
+        ("RECIPES_RAG_RERANKER_BACKEND", "cohere_sagemaker", "reranker_backend"),
+        ("RECIPES_RAG_RERANKER_DEVICE", "auto", "reranker_device"),
+        ("RECIPES_RAG_RERANKER_DEVICE", "mps", "reranker_device"),
+        ("RECIPES_RAG_RERANKER_DTYPE", "bfloat16", "reranker_dtype"),
+        ("RECIPES_RAG_RERANKER_MAX_LENGTH", "0", "reranker_max_length"),
+        ("RECIPES_RAG_RERANKER_BATCH_SIZE", "0", "reranker_batch_size"),
+    ],
+)
+def test_invalid_reranker_value_names_the_field(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str, field: str
+) -> None:
+    """AC-2.1, D-05, D-06: only `cuda` and `cpu` are devices; only the local backend exists."""
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ConfigError, match=field):
+        get_settings(env_file=None)
+
+
+def test_sagemaker_settings_removed() -> None:
+    """AC-4.1, D-09: the SageMaker settings and the block budget are gone."""
+    present = set(Settings.model_fields)
+    assert present.isdisjoint(SAGEMAKER_SETTINGS)
+    assert not [name for name in present if "sagemaker" in name or "package_arn" in name]
+
+
+def test_cpu_with_float16_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-2.6, D-16: fp16 weights are for the GPU; `cpu` needs `float32` set explicitly, so no
+    configuration silently runs half precision on the CPU."""
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_DEVICE", "cpu")
+    with pytest.raises(ConfigError, match="reranker_dtype"):
+        get_settings(env_file=None)
+    monkeypatch.setenv("RECIPES_RAG_RERANKER_DTYPE", "float32")
+    assert get_settings(env_file=None).reranker_device == "cpu"

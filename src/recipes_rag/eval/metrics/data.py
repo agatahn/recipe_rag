@@ -25,7 +25,6 @@ from recipes_rag.eval import paths
 from recipes_rag.eval.guide import load_guide
 from recipes_rag.eval.judges.cache import read_answers, read_confidences
 from recipes_rag.eval.judges.pairs import constraint_question_ids, read_pool
-from recipes_rag.eval.metrics.costs import RerankerSessionRow
 from recipes_rag.eval.metrics.model import ResultRow
 from recipes_rag.eval.metrics.report import ReportInputs
 from recipes_rag.eval.metrics.states import JudgedData
@@ -34,6 +33,7 @@ from recipes_rag.eval.queries import files
 from recipes_rag.eval.queries.model import EvalQuery
 from recipes_rag.eval.reference import POOL_DEPTH
 from recipes_rag.eval.runs import freeze as variant_freeze
+from recipes_rag.eval.runs.runner import read_summary
 from recipes_rag.eval.store import read_system_tags
 from recipes_rag.eval.validation.thresholds import read_thresholds
 from recipes_rag.index.runs import load_runs
@@ -51,10 +51,6 @@ RESULTS_SQL = (
 TRACES_SQL = "SELECT variant, query_id, trace FROM eval.result_traces WHERE run_id = ANY(%s)"
 COSTS_SQL = (
     "SELECT variant, coalesce(sum(cost_usd), 0) FROM llm_calls WHERE run_id = ANY(%s) GROUP BY variant"
-)
-SESSIONS_SQL = (
-    "SELECT session_id, uptime_s, coalesce(cost_usd, 0), rerank_calls FROM reranker_sessions"
-    " WHERE run_ids && %s ORDER BY created_at"
 )
 FAILED_SQL = """
     SELECT f.recipe_id, f.question_id
@@ -174,13 +170,16 @@ def _storage(conn: Connection) -> dict[str, int]:
     return found
 
 
-def _fingerprint(reports_dir: Path, run_id: str) -> str | None:
-    path = reports_dir / f"run_{run_id}.json"
-    if not path.is_file():
-        return None
-    import json
-
-    return json.loads(path.read_text(encoding="utf-8")).get("fingerprint")
+def _run_summary(reports_dir: Path, run_id: str) -> Mapping[str, Any]:
+    """The summary file the runner wrote for the run; empty when there is none."""
+    summary = read_summary(reports_dir, run_id)
+    if summary is not None:
+        return summary
+    if run_split(run_id) == "test":
+        log.warning(
+            "no run_%s.json in %s: the report will lack the fingerprint and the reranker", run_id, reports_dir
+        )
+    return {}
 
 
 def load_inputs(
@@ -224,10 +223,8 @@ def load_inputs(
             "SELECT id, title FROM recipes WHERE id = ANY(%s)", (returned_ids,)
         ).fetchall()
         cost_rows = [(r[0], float(r[1])) for r in conn.execute(COSTS_SQL, (all_runs,)).fetchall()]
-        sessions = [
-            RerankerSessionRow(r[0], r[1], float(r[2]), int(r[3]))
-            for r in conn.execute(SESSIONS_SQL, (all_runs,)).fetchall()
-        ]
+        # SC-008 is about this run alone, never the `--with` runs
+        run_cost = sum(float(r[1]) for r in conn.execute(COSTS_SQL, ([run_id],)).fetchall())
         dev_run_ids = [
             r[0]
             for r in conn.execute(
@@ -238,6 +235,7 @@ def load_inputs(
         storage = _storage(conn)
     freeze = variant_freeze.read_variant_freeze()
     record = freeze if split == "test" else None
+    run_summary = _run_summary(paths.reports_dir(data_dir), run_id)
     return ReportInputs(
         run_ids=(run_id,),
         with_run_ids=tuple(with_run_ids),
@@ -253,16 +251,15 @@ def load_inputs(
         dictionary=dictionary,
         primaries=_primaries(frozen),
         llm_cost_rows=cost_rows,
-        sessions=sessions,
         storage_bytes=storage,
         embedding_runs=load_runs(data_dir),
-        fingerprint=_fingerprint(paths.reports_dir(data_dir), run_id),
+        fingerprint=run_summary.get("fingerprint"),
+        reranker=run_summary.get("reranker"),
+        run_cost_usd=run_cost,
         eval_freeze=str(frozen.get("git_tag", "eval-freeze")),
         variant_freeze=f"variants-freeze-{record['number']}" if record else None,
         dev_run_count=dev_runs_before(dev_run_ids, freeze["created_at"] if freeze else None),
         environment=ENVIRONMENT,
-        price_source=settings.reranker_price_source,
-        price_date=str(settings.block_started_at),
         titles={int(r[0]): str(r[1]) for r in title_rows},
         judge_versions={k: list(v) for k, v in frozen["judge_versions"].items()},
         allow_incomplete=allow_incomplete,

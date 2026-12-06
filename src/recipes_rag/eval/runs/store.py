@@ -15,6 +15,9 @@ UPSERT_TRACE = (
     " timings_ms = EXCLUDED.timings_ms, error = EXCLUDED.error, created_at = now()"
 )
 STORED = "SELECT query_id, variant FROM eval.results WHERE run_id = %s"
+TRUNCATED = (
+    "SELECT coalesce(sum((trace->>'rerank_truncated')::int), 0) FROM eval.result_traces WHERE run_id = %s"
+)
 DELETE_RESULT = "DELETE FROM eval.results WHERE run_id = %s AND query_id = %s AND variant = %s"
 
 
@@ -41,6 +44,12 @@ def record_pair(conn: Connection, run_id: str, query_id: str, variant: str, resu
 def stored_pairs(conn: Connection, run_id: str) -> set[tuple[str, str]]:
     """(query id, variant) pairs of the run that have a stored result."""
     return {(row[0], row[1]) for row in conn.execute(STORED, (run_id,)).fetchall()}
+
+
+def run_rerank_truncated(conn: Connection, run_id: str) -> int:
+    """Documents the reranker cut, over every stored trace of the run; unreranked traces hold null."""
+    row = conn.execute(TRUNCATED, (run_id,))
+    return int(row.fetchone()[0])  # pyright: ignore[reportOptionalSubscript]
 
 
 def run_cost_usd(conn: Connection, run_id: str) -> float:

@@ -154,7 +154,22 @@ def render_summary(summary: Mapping[str, Any]) -> str:
         "",
     ]
     lines += _table(("variant", "cost"), [[v, _num(c, 4)] for v, c in summary["cost"].items()])
+    sc008 = summary.get("sc008")
+    if sc008:
+        lines += [
+            f"SC-008 (≤ {sc008['limit_usd']:g} USD): {sc008['verdict']} "
+            f"(this run alone: {_num(sc008['cost_usd'], 4)} USD).",
+            "",
+        ]
     lines += ["## Latency (ms)", "", help_text.LATENCY, ""]
+    reranker = summary.get("reranker")
+    if reranker:
+        lines += [
+            f"In this run the reranker runs locally on {reranker.get('device_name', 'n/a')}: model "
+            f"`{reranker.get('model_id', 'n/a')}`, revision {reranker.get('revision') or 'n/a'}, "
+            f"{reranker.get('dtype', 'n/a')}.",
+            "",
+        ]
     rows = [
         [v, step, _num(p["p50"], 0), _num(p["p95"], 0), p["n"], d["retried_calls"]]
         for v, d in summary["latency"]["variants"].items()
@@ -172,19 +187,6 @@ def render_summary(summary: Mapping[str, Any]) -> str:
         [[m, _num(r["storage_bytes"]), _num(r["recipes_per_s"], 1), _num(r["cost_usd"], 2)]
          for m, r in summary["embedding_maintenance"].items()],
     )  # fmt: skip
-    hosting = summary["reranker_hosting"]
-    if hosting:
-        lines += [
-            "## Reranker hosting (estimate)",
-            "",
-            help_text.RERANKER_HOSTING,
-            "",
-            f"Total {_num(hosting['total_cost_usd'], 2)} USD over {len(hosting['sessions'])} sessions; "
-            f"{_num(hosting['per_reranked_query_usd'], 4)} USD per reranked query. "
-            f"Estimated from the configured prices ({hosting['price_source']}, {hosting['price_date']}), "
-            "not the billed amount.",
-            "",
-        ]
     if summary.get("missing_pairs"):
         lines += ["## Missing pairs", ""]
         lines += [f"- {p['variant']} on {p['query_id']}" for p in summary["missing_pairs"]]

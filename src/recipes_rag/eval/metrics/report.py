@@ -10,17 +10,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from recipes_rag.core.rerank import RerankerInfo
 from recipes_rag.dictionary import Dictionary
 from recipes_rag.dictionary.model import RecipeTags
 from recipes_rag.errors import EvalInputError, RecipesRagError
 from recipes_rag.eval.metrics import costs as cost_metrics
-from recipes_rag.eval.metrics.costs import RerankerSessionRow
 from recipes_rag.eval.metrics.model import ResultRow
 from recipes_rag.eval.metrics.ndcg import RankingMetrics, judged_set, ranking_metrics, retrieval_gap
 from recipes_rag.eval.metrics.parser_agreement import VariantAgreement, parser_agreement
@@ -55,6 +55,7 @@ from recipes_rag.index.job import EmbeddingRun
 from recipes_rag.variants.registry import VARIANTS
 
 DECIMALS = 6
+SC008_LIMIT_USD = 10.0  # cost ceiling of one test run (AC-9.2)
 JUDGES_NOTE = (
     "Constraint and topic judgments come from judges validated on stage 1 (about 40 recipes). "
     "An unknown judgment counts as wrong at the lower bound and as right at the upper bound."
@@ -67,6 +68,7 @@ ALLOWED_STRING_KEYS = frozenset(
         "metric", "expected", "verdict", "population", "source", "step", "model", "price_source",
         "price_date", "low_supply_queries", "admitted", "empty_admitted", "diets", "exclude", "require",
         "session_id", "text", "environment", "direction", "label", "constraint", "subset",
+        "model_id", "revision", "device", "device_name", "dtype", "instruction_sha256",
     }
 )  # fmt: skip
 
@@ -91,7 +93,6 @@ class ReportInputs:
     dictionary: Dictionary
     primaries: Sequence[PrimarySpec]
     llm_cost_rows: Sequence[tuple[str, float]]
-    sessions: Sequence[RerankerSessionRow]
     storage_bytes: Mapping[str, int]
     embedding_runs: Sequence[EmbeddingRun]
     fingerprint: str | None
@@ -99,13 +100,14 @@ class ReportInputs:
     variant_freeze: str | None
     dev_run_count: int
     environment: str
-    price_source: str
-    price_date: str
     titles: Mapping[int, str] = field(default_factory=dict)
     with_run_ids: tuple[str, ...] = ()
     with_results: Sequence[ResultRow] = ()
     judge_versions: Mapping[str, Sequence[str]] = field(default_factory=dict)
     allow_incomplete: bool = False
+    reranker: Mapping[str, Any] | None = None  # `RerankerInfo` as stored in the run summary file
+    supersedes: str | None = None  # an earlier run whose preliminary numbers this report replaces
+    run_cost_usd: float | None = None  # cost of the report's own run; None: all cost rows are its own
 
 
 @dataclass(frozen=True)
@@ -330,10 +332,9 @@ def _notes(inputs: ReportInputs, low_supply: Sequence[str], preliminary: bool) -
         "Queries with supply D below "
         f"{MIN_SUPPLY} (low supply): {', '.join(low_supply) if low_supply else 'none'}.",
         "Tuning on the dev split changed only V1 parts (parser prompt, answer prompt, fusion constant, "
-        f"channel depth, fused depth); only V1 has tunable parts, V0 has none. {inputs.dev_run_count} dev "
-        "runs were made before the variant freeze.",
-        f"Latency was measured on {inputs.environment}; the reranker endpoint start-up is excluded and "
-        "retried calls are included.",
+        f"channel depth, fused depth, and the choice of the reranker model); only V1 has tunable parts, "
+        f"V0 has none. {inputs.dev_run_count} dev runs were made before the variant freeze.",
+        f"Latency was measured on {inputs.environment}; retried calls are included.",
         "A report is a snapshot: later runs do not change it.",
     ]
     if inputs.split == "dev":
@@ -341,9 +342,24 @@ def _notes(inputs: ReportInputs, low_supply: Sequence[str], preliminary: bool) -
             "This is a dev run: several queries ran at once, so its latency is not comparable between "
             "variants, and the numbers are not the pre-registered test result."
         )
+    if inputs.supersedes is not None:
+        notes.append(f"The numbers of run {inputs.supersedes} were preliminary; this report supersedes them.")
     if preliminary:
         notes.append("PRELIMINARY: judging is incomplete or pairs are missing; the numbers can still change.")
     return notes
+
+
+def _reranker_dict(info: Mapping[str, Any]) -> dict[str, Any]:
+    """Only the known `RerankerInfo` fields reach the committed summary."""
+    return {f.name: info[f.name] for f in fields(RerankerInfo) if f.name in info}
+
+
+def _sc008_dict(inputs: ReportInputs) -> dict[str, Any]:
+    cost = inputs.run_cost_usd
+    if cost is None:
+        cost = sum(usd for _, usd in inputs.llm_cost_rows)
+    verdict = "pass" if cost <= SC008_LIMIT_USD else "fail"
+    return {"limit_usd": SC008_LIMIT_USD, "cost_usd": cost, "verdict": verdict}
 
 
 def compute_report(inputs: ReportInputs) -> ResultsReport:
@@ -445,13 +461,6 @@ def compute_report(inputs: ReportInputs) -> ResultsReport:
     model_of = {
         v: VARIANTS[v].embedding.key for v in variants if v in VARIANTS and VARIANTS[v].family == "v0"
     }
-    reranked = sum(1 for k, t in inputs.traces.items() if k[0] in variants and t.get("rerank"))
-    hosting = cost_metrics.reranker_hosting(
-        inputs.sessions,
-        reranked_queries=reranked,
-        price_source=inputs.price_source,
-        price_date=inputs.price_date,
-    )
     rejected = cost_metrics.wrongly_rejected(queries, inputs.pool, inputs.tags, states, inputs.dictionary)
     maintenance = cost_metrics.embedding_maintenance(inputs.storage_bytes, inputs.embedding_runs)
 
@@ -505,29 +514,13 @@ def compute_report(inputs: ReportInputs) -> ResultsReport:
             m: {"storage_bytes": r.storage_bytes, "recipes_per_s": r.recipes_per_s, "cost_usd": r.cost_usd}
             for m, r in maintenance.items()
         },
-        "reranker_hosting": (
-            {
-                "estimate": hosting.estimate,
-                "total_cost_usd": hosting.total_cost_usd,
-                "per_reranked_query_usd": hosting.per_reranked_query_usd,
-                "price_source": hosting.price_source,
-                "price_date": hosting.price_date,
-                "sessions": [
-                    {
-                        "session_id": s.session_id,
-                        "uptime_s": s.uptime_s,
-                        "cost_usd": s.cost_usd,
-                        "calls": s.rerank_calls,
-                    }
-                    for s in hosting.sessions
-                ],
-            }
-            if hosting.sessions
-            else None
-        ),
         "low_supply_queries": low_supply,
         "notes": _notes(inputs, low_supply, preliminary),
     }
+    if inputs.reranker:
+        summary["reranker"] = _reranker_dict(inputs.reranker)
+    if inputs.split == "test":
+        summary["sc008"] = _sc008_dict(inputs)
     if missing:
         summary["missing_pairs"] = [{"variant": v, "query_id": q} for v, q in missing]
     per_query = _per_query_rows(queries, variants, prec, ranks, ideal)

@@ -47,25 +47,9 @@ def test_backend_must_be_known(backend: str) -> None:
         _call(backend=backend)
 
 
-@pytest.mark.parametrize("backend", ["bedrock", "claude_code", "local", "sagemaker"])
+@pytest.mark.parametrize("backend", ["bedrock", "claude_code", "local"])
 def test_known_backends_are_accepted(backend: str) -> None:
     assert _call(backend=backend).backend == backend
-
-
-def test_rerank_call_on_sagemaker_has_zero_per_call_cost() -> None:
-    """Block 5 (FR-004): the endpoint is billed per hour, so a rerank call records latency and cost 0."""
-    call = _call(
-        variant="v1",
-        step="rerank",
-        model="cohere-rerank-v3-5",
-        backend="sagemaker",
-        tokens_in=None,
-        tokens_out=None,
-        latency_ms=180,
-        cost_usd=Decimal("0"),
-        cost_equivalent_usd=None,
-    )
-    assert (call.backend, call.cost_usd, call.latency_ms) == ("sagemaker", Decimal("0"), 180)
 
 
 @pytest.mark.parametrize(

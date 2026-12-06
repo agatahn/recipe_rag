@@ -4,26 +4,39 @@ from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from recipes_rag.config import Settings
 from recipes_rag.core.pipeline import PipelineDeps, PipelineResult
+from recipes_rag.core.rerank import RerankerInfo, check_local_reranker
 from recipes_rag.db import connect
-from recipes_rag.errors import EvalInputError
+from recipes_rag.errors import EvalInputError, RerankerUnavailableError
 from recipes_rag.eval import paths
 from recipes_rag.eval.freeze import assert_frozen
 from recipes_rag.eval.queries import files
 from recipes_rag.eval.runs import freeze as variant_freeze
 from recipes_rag.eval.runs.preflight import preflight, required_models
-from recipes_rag.eval.runs.runner import RunSummary, execute, plan_run, write_summary
-from recipes_rag.eval.runs.store import record_pair, run_cost_usd, stored_pairs
+from recipes_rag.eval.runs.runner import (
+    RunPlan,
+    RunSummary,
+    execute,
+    plan_run,
+    read_summary,
+    write_summary,
+)
+from recipes_rag.eval.runs.store import record_pair, run_cost_usd, run_rerank_truncated, stored_pairs
 from recipes_rag.variants.deps import build_deps
 from recipes_rag.variants.registry import VARIANTS, VariantSpec
 
 log = logging.getLogger(__name__)
 
+RERANKER_IDENTITY = ("model_id", "revision", "device", "dtype", "max_length")
+
 type Builder = Callable[..., PipelineDeps]
+# (the passed reranker check, why the reranker is unusable) -> plan
+type Planner = Callable[[RerankerInfo | None, str | None], RunPlan]
 
 
 def _models_for(settings: Settings, specs: Sequence[VariantSpec]) -> list[str]:
@@ -67,6 +80,91 @@ def _default_variants(args: argparse.Namespace) -> tuple[str, ...]:
     return tuple(VARIANTS)
 
 
+def _check_reranker(settings: Settings, names: Sequence[str]) -> tuple[RerankerInfo | None, str | None]:
+    """The passed check, or why the reranker cannot be used; both None when no selected variant needs it."""
+    if not any(n in VARIANTS and VARIANTS[n].requires_reranker for n in names):
+        return None, None
+    try:
+        return check_local_reranker(settings), None
+    except RerankerUnavailableError as exc:
+        return None, str(exc)
+
+
+def _planner(
+    args: argparse.Namespace, settings: Settings, names: Sequence[str], git: variant_freeze.GitFn
+) -> Planner:
+    """Everything the plan depends on, read once, so a dev run can be re-planned without the reranker."""
+    _, queries = files.read_queries_file(paths.QUERIES_PATH)
+    fingerprint = variant_freeze.current_fingerprint(settings)
+    tree = variant_freeze.pipeline_hash(git)
+    dirty = bool(variant_freeze.dirty_paths(git))
+    git_sha = git(["rev-parse", "--short", "HEAD"]).strip()
+    stored: set[tuple[str, str]] = set()
+    if args.resume:
+        with connect(settings) as conn:
+            stored = stored_pairs(conn, args.resume)
+    variant_fingerprints = variant_freeze.current_variant_fingerprints(settings, names)
+
+    def plan(reranker: RerankerInfo | None, reranker_problem: str | None) -> RunPlan:
+        return plan_run(
+            args.split, names, settings, queries=queries, fingerprint=fingerprint, pipeline_hash=tree,
+            git_sha=git_sha, dirty=dirty, resume=args.resume, stored=stored, query_ids=args.query or (),
+            concurrency=args.concurrency, variant_fingerprints=variant_fingerprints,
+            reranker_available=reranker_problem is None, reranker_problem=reranker_problem,
+            reranker=reranker,
+        )  # fmt: skip
+
+    return plan
+
+
+def _log_refused(plan: RunPlan) -> None:
+    for name, reason in plan.refused.items():
+        log.warning("%s is refused: %s", name, reason)
+
+
+def _without_work(plan: RunPlan) -> bool:
+    """The result of a plan with no pending pair: a failure when any variant is refused."""
+    if not plan.variants:
+        log.error("every selected variant is refused: nothing to run")
+        return False
+    if plan.refused:
+        reasons = "; ".join(f"{name}: {why}" for name, why in plan.refused.items())
+        log.error("nothing to run, but some selected variants are refused: %s", reasons)
+        return False
+    log.info("nothing to run: every selected pair has a stored result")
+    return True
+
+
+def _build_deps_for(
+    plan: RunPlan, replan: Planner, settings: Settings, build: Builder
+) -> tuple[RunPlan, PipelineDeps | None]:
+    """The dependencies of the plan; a dev run drops the reranked variants if the model does not load.
+
+    A test run covers all frozen variants, so there the load error propagates (D-17). The returned
+    dependencies are None when the re-plan leaves nothing to run.
+    """
+    try:
+        return plan, build(settings, [VARIANTS[n] for n in plan.pending_variants])
+    except RerankerUnavailableError as exc:
+        if plan.split == "test":
+            raise
+        plan = replan(None, str(exc))
+    _log_refused(plan)
+    if not plan.pending:
+        return plan, None
+    return plan, build(settings, [VARIANTS[n] for n in plan.pending_variants])
+
+
+def _require_reranker(plan: RunPlan, deps: PipelineDeps) -> None:
+    """Refuse a test run whose reranked variants got no reranker, before any query (D-17).
+
+    `build_deps` returns no reranker when its own check fails.
+    """
+    reranked = any(VARIANTS[n].requires_reranker for n in plan.pending_variants)
+    if plan.split == "test" and reranked and deps.reranker is None:
+        raise RerankerUnavailableError("the test run is refused: no reranker was built")
+
+
 def run_command(
     args: argparse.Namespace,
     settings: Settings,
@@ -75,48 +173,59 @@ def run_command(
     preflight_fn: Callable[..., list[str]] = preflight,
     git: variant_freeze.GitFn = variant_freeze.default_git,
 ) -> bool:
-    _, queries = files.read_queries_file(paths.QUERIES_PATH)
     names = _default_variants(args)
-    fingerprint = variant_freeze.current_fingerprint(settings)
-    tree = variant_freeze.pipeline_hash(git)
-    dirty = bool(variant_freeze.dirty_paths(git))
     if args.split == "test":
-        # before any model call or endpoint (R8)
+        # before any model call (R8)
         variant_freeze.assert_test_gate(settings, names, assert_eval_frozen=assert_frozen, git=git)
-    stored: set[tuple[str, str]] = set()
-    if args.resume:
-        with connect(settings) as conn:
-            stored = stored_pairs(conn, args.resume)
-    plan = plan_run(
-        args.split, names, settings, queries=queries, fingerprint=fingerprint, pipeline_hash=tree,
-        git_sha=git(["rev-parse", "--short", "HEAD"]).strip(), dirty=dirty, resume=args.resume,
-        stored=stored, query_ids=args.query or (), concurrency=args.concurrency,
-        variant_fingerprints=variant_freeze.current_variant_fingerprints(settings, names),
-    )  # fmt: skip
-    for name, reason in plan.refused.items():
-        log.warning("%s is refused: %s", name, reason)
+    replan = _planner(args, settings, names, git)
+    reranker, problem = _check_reranker(settings, names)
+    plan = replan(reranker, problem)
+    if args.split == "test" and plan.refused:
+        raise RerankerUnavailableError(f"the test run is refused: {problem}")
+    _log_refused(plan)
     if not plan.pending:
-        log.info("nothing to run: every selected pair has a stored result")
-        return True
-    specs = [VARIANTS[n] for n in plan.variants]
+        return _without_work(plan)
     _check_queries_loaded(settings, [q.query_id for q in plan.queries])
-    preflight_fn(settings, _models_for(settings, specs))
-    log.info(
-        "run %s: %d pairs, %d at a time%s", plan.run_id, len(plan.pending), plan.concurrency,
-        " (dirty tree)" if dirty else "",
-    )  # fmt: skip
-    deps = build(settings, specs)
+    preflight_fn(settings, _models_for(settings, [VARIANTS[n] for n in plan.variants]))
+    plan, deps = _build_deps_for(plan, replan, settings, build)
+    if deps is None:
+        return _without_work(plan)
     try:
+        _require_reranker(plan, deps)
+        log.info(
+            "run %s: %d pairs, %d at a time%s", plan.run_id, len(plan.pending), plan.concurrency,
+            " (dirty tree)" if plan.dirty else "",
+        )  # fmt: skip
         summary = execute(plan, deps, _sink(settings))
     finally:
         deps.close()
     return _finish(summary, settings, Path(args.data_dir))
 
 
-def _finish(summary: RunSummary, settings: Settings, data_dir: Path) -> bool:
+def _add_run_history(summary: RunSummary, settings: Settings, reports_dir: Path) -> None:
+    """Make the summary cover the whole run, not only this session: a resume must not lose data."""
     with connect(settings) as conn:
         summary.cost_usd = round(run_cost_usd(conn, summary.run_id), 6)
-    path = write_summary(summary, paths.reports_dir(data_dir))
+        summary.rerank_truncated = run_rerank_truncated(conn, summary.run_id)
+    earlier = read_summary(reports_dir, summary.run_id)
+    before = None if earlier is None else earlier.get("reranker")
+    if summary.reranker is None:  # this session reranked nothing
+        summary.reranker = before
+    elif before is not None:
+        _warn_if_reranker_changed(summary.run_id, before, summary.reranker)
+
+
+def _warn_if_reranker_changed(run_id: str, before: Mapping[str, Any], now: Mapping[str, Any]) -> None:
+    old = {name: before.get(name) for name in RERANKER_IDENTITY}
+    new = {name: now.get(name) for name in RERANKER_IDENTITY}
+    if old != new:
+        log.warning("run %s: reranker changed from %s to %s; the new one is stored", run_id, old, new)
+
+
+def _finish(summary: RunSummary, settings: Settings, data_dir: Path) -> bool:
+    reports_dir = paths.reports_dir(data_dir)
+    _add_run_history(summary, settings, reports_dir)
+    path = write_summary(summary, reports_dir)
     for variant, counts in summary.counts.items():
         log.info("%-14s %s", variant, counts)
     log.info("cost %.4f USD, %.1f s; summary %s", summary.cost_usd, summary.duration_s, path)

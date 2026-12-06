@@ -121,3 +121,100 @@ def test_the_reranker_is_required_for_a_reranked_variant(dictionary: Dictionary)
     deps = replace(rig.deps, reranker=None)
     with pytest.raises(RerankerUnavailableError):
         run_query(VARIANTS["v1"], "q", deps, run_id="r", query_id="q")
+
+
+class _OutcomeReranker:
+    """A stub `Reranker` with the 005 contract: returns `RerankOutcome(results, truncated)`."""
+
+    def __init__(self, truncated: int) -> None:
+        self.truncated = truncated
+        self.calls = 0
+
+    def rerank(self, query, docs, top_n, *, run_id, query_id, variant):
+        from recipes_rag.core.rerank import RerankOutcome, RerankResult
+
+        self.calls += 1
+        ranked = sorted(docs, key=lambda d: -d[0])  # descending id: visibly not the fused order
+        results = tuple(RerankResult(i, 1 - n / 100) for n, (i, _) in enumerate(ranked[:top_n]))
+        return RerankOutcome(results=results, truncated=self.truncated)
+
+
+def test_stub_reranker_outcome_through_run_query(dictionary: Dictionary) -> None:
+    """AC-1.9: a stub `Reranker` returning `RerankOutcome` passes through `run_query` unchanged."""
+    rig = Rig(dictionary, PARSED, list(range(100, 160)))
+    stub = _OutcomeReranker(truncated=2)
+    deps = replace(rig.deps, reranker=stub)
+    result = run_query(VARIANTS["v1"], "vegan curry without peanuts", deps, run_id="r", query_id="q")
+    assert result.output is not None
+    assert result.output.status == "ok"
+    assert result.output.recipe_ids == list(range(159, 149, -1))  # the stub's order
+    assert stub.calls == 1
+    assert result.trace.rerank_truncated == 2  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_trace_rerank_truncated_serialised_and_none_when_unreranked(dictionary: Dictionary) -> None:
+    """AC-1.4: the truncation count is in the trace JSON; None for unreranked and refused queries."""
+    rig = Rig(dictionary, PARSED, list(range(100, 160)))
+    deps = replace(rig.deps, reranker=_OutcomeReranker(truncated=1))
+    reranked = run_query(VARIANTS["v1"], "vegan curry without peanuts", deps, run_id="r", query_id="q")
+    assert reranked.trace.to_dict()["rerank_truncated"] == 1
+
+    unreranked = run_query(VARIANTS["v1_no_rerank"], "vegan curry", deps, run_id="r", query_id="q")
+    assert unreranked.trace.to_dict()["rerank_truncated"] is None
+
+    empty = Rig(dictionary, PARSED, [])
+    empty_deps = replace(empty.deps, reranker=_OutcomeReranker(0))
+    refused = run_query(VARIANTS["v1"], "vegan curry", empty_deps, run_id="r", query_id="q")
+    assert refused.output is not None
+    assert refused.output.status == "refused"
+    assert refused.trace.to_dict()["rerank_truncated"] is None
+
+
+def test_trace_dict_keeps_rerank_scores(dictionary: Dictionary) -> None:
+    """AC-1.1: the reranker order and scores are kept in the trace stored in `eval.result_traces`."""
+    rig = Rig(dictionary, PARSED, list(range(100, 160)))
+    deps = replace(rig.deps, reranker=_OutcomeReranker(truncated=0))
+    result = run_query(VARIANTS["v1"], "vegan curry without peanuts", deps, run_id="r", query_id="q")
+    stored = result.trace.to_dict()["rerank"]
+    assert [r["recipe_id"] for r in stored] == list(range(159, 149, -1))
+    assert [r["score"] for r in stored] == sorted((r["score"] for r in stored), reverse=True)
+    assert stored[0]["score"] == 1.0
+    assert result.output is not None
+    assert result.output.recipe_ids == [r["recipe_id"] for r in stored]
+
+
+def test_zero_candidates_refused_reranker_not_called(dictionary: Dictionary) -> None:
+    """AC-1.2: with no fused candidates the reranker is not called and the status is `refused`."""
+    rig = Rig(dictionary, PARSED, [])
+    stub = _OutcomeReranker(truncated=0)
+    deps = replace(rig.deps, reranker=stub)
+    result = run_query(VARIANTS["v1"], "vegan curry without peanuts", deps, run_id="r", query_id="q")
+    assert result.output is not None
+    assert (result.output.status, result.output.recipe_ids) == ("refused", [])
+    assert stub.calls == 0
+    assert result.trace.rerank is None
+
+
+def test_v1_with_local_reranker_fake_model(dictionary: Dictionary, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-1.1, AC-1.3: `v1` with the local backend returns 10 fused candidates by descending score;
+    the model sees the stripped search text and the full stored text of every candidate."""
+    from rerank_fakes import FakeCrossEncoder, fake_hub
+
+    from recipes_rag.core.rerank.local import LocalCrossEncoderReranker
+
+    fake_hub(monkeypatch, "abc123")
+    rig = Rig(dictionary, PARSED, list(range(100, 150)))
+    model = FakeCrossEncoder({f"text {i}": (i * 7 % 50) / 50 for i in range(100, 150)})
+    reranker = LocalCrossEncoderReranker(rig.deps.settings, recorder=rig.calls.append, factory=model.factory)
+    result = run_query(
+        VARIANTS["v1"],
+        "vegan curry without peanuts",
+        replace(rig.deps, reranker=reranker),
+        run_id="r",
+        query_id="q",
+    )
+    assert result.output is not None
+    expected = sorted(range(100, 150), key=lambda i: -((i * 7 % 50) / 50))[:10]
+    assert result.output.recipe_ids == expected
+    assert sorted(model.pairs) == sorted(("curry", f"text {i}") for i in range(100, 150))
+    assert [c.step for c in rig.calls if c.backend == "local"] == ["rerank"]

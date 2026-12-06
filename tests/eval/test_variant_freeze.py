@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from reranker_env import fake_reranker_env
 
 from recipes_rag.config import Settings, get_settings
 from recipes_rag.errors import EvalInputError, VariantConfigError
@@ -26,6 +27,7 @@ from recipes_rag.eval.runs.freeze import (
     write_variant_freeze,
 )
 from recipes_rag.variants import config as variant_config_module
+from recipes_rag.variants.registry import VARIANTS
 
 FREE = ["v0_bge", "v0_titan", "v0_qwen", "v1_no_rerank"]
 
@@ -49,6 +51,7 @@ class FakeGit:
 def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.delenv("AWS_PROFILE", raising=False)
     monkeypatch.setattr(variant_config_module, "cached_revision", lambda model_id: "rev")
+    fake_reranker_env(monkeypatch, usable=False)  # the freeze tests never depend on a real GPU
     return get_settings(env_file=None)
 
 
@@ -87,10 +90,11 @@ def test_dirty_paths_are_listed() -> None:
     assert dirty_paths(git) == ["src/recipes_rag/core/pipeline.py"]
 
 
-def test_without_a_reranker_only_the_free_variants_are_available(settings: Settings) -> None:
-    assert available_variants(settings) == tuple(FREE)
-    with_reranker = settings.model_copy(update={"reranker_model_package_arn": "arn:x"})
-    assert len(available_variants(with_reranker)) == 8
+def test_available_variants_from_local_check(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-4.3: reranked variants are available exactly when the local reranker passes its pre-flight."""
+    assert available_variants(settings) == tuple(FREE)  # the fixture's check fails
+    fake_reranker_env(monkeypatch, usable=True)
+    assert available_variants(settings) == tuple(VARIANTS)
 
 
 def test_find_dev_runs_takes_the_latest_complete_run_under_the_fingerprint(tmp_path: Path) -> None:
@@ -268,3 +272,10 @@ def test_a_freeze_refuses_a_v1_run_made_before_a_parser_change(settings: Setting
     )
     with pytest.raises(VariantConfigError, match="v1_no_rerank"):
         write_variant_freeze(settings, "first", **freeze_args(settings, tmp_path, FakeGit()))  # pyright: ignore[reportArgumentType]
+
+
+def test_a_failing_reranker_check_is_a_warning(settings: Settings, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING"):
+        available_variants(settings)
+    (record,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert "reranked variants are not included" in record.getMessage()

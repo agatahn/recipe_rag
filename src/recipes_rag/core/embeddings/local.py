@@ -49,13 +49,13 @@ def _default_factory() -> ModelFactory:
     return SentenceTransformer  # pyright: ignore[reportReturnType]
 
 
-def cached_revision(model_id: str) -> str | None:
-    """The Hugging Face snapshot hash the model was loaded from, read from the local cache."""
+def cached_revision(model_id: str, revision: str | None = None) -> str | None:
+    """The snapshot hash cached for `revision` (None: `main`), read from the local cache."""
     try:
         from huggingface_hub import try_to_load_from_cache
     except ImportError:
         return None
-    path = try_to_load_from_cache(model_id, "config.json")
+    path = try_to_load_from_cache(model_id, "config.json", revision=revision)
     return Path(path).parent.name if isinstance(path, str) else None
 
 

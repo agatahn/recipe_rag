@@ -123,7 +123,8 @@ COST = (
 
 LATENCY = (
     "How long the steps of a query took, in milliseconds, per variant: `parse` (V1 only), `embed` "
-    "(query embedding), `search` (database), `answer` (answer generation) and `total`. `p50` is the "
+    "(query embedding), `search` (database), `rerank` (reranked variants), `answer` (answer generation) "
+    "and `total`. `p50` is the "
     "median, `p95` the value below which 95% of the runs fall (with few queries it is close to the "
     "slowest run), `n` the number of runs and `retried calls` the number of cloud calls that had to be "
     "retried. The second table is the database search time per embedding model."
@@ -133,9 +134,4 @@ EMBEDDING_MAINTENANCE = (
     "What it costs to keep each embedding model's index: `vector storage` is the size of the stored "
     "vectors of the whole sample, `documents/s` the speed of the embedding job and `cost` the cost of "
     "embedding the sample (`n/a` for local models or when no full-run record exists)."
-)
-
-RERANKER_HOSTING = (
-    "The cost of keeping the reranker endpoint up during the measurement sessions, estimated from the "
-    "configured prices."
 )

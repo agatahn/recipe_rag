@@ -6,7 +6,6 @@ are never settings: boto3 resolves them from the environment or the named profil
 
 from __future__ import annotations
 
-import datetime as dt
 from pathlib import Path
 from typing import Literal, Self
 
@@ -69,25 +68,14 @@ class Settings(BaseSettings):
     llm_price_out_per_m_usd: float = Field(default=5.0, ge=0)
     llm_price_source: str = "Anthropic list price for Claude Haiku 4.5; eu. profile price to confirm"
 
-    # Block 5 reranker on SageMaker (DP-023, DP-026).
-    reranker_backend: Literal["cohere_sagemaker"] = "cohere_sagemaker"
-    reranker_model_package_arn: str | None = None
-    reranker_execution_role_arn: str | None = None
-    reranker_instance_type: str = "ml.g5.xlarge"
-    reranker_endpoint_prefix: str = "recipes-rag-rerank-"
-    reranker_ready_timeout_s: int = Field(default=1200, gt=0)
-    reranker_max_session_s: int = Field(default=3 * 3600, gt=0)
-    reranker_idle_s: int = Field(default=30 * 60, gt=0)
-    reranker_heartbeat_s: int = Field(default=60, gt=0)
-    reranker_leftover_after_s: int = Field(default=10 * 60, gt=0)
-    reranker_instance_price_usd_h: float = Field(default=1.4938, ge=0)
-    reranker_software_price_usd_h: float = Field(default=3.50, ge=0)
-    reranker_price_source: str = (
-        "Cohere software fee: AWS Marketplace listing 2026-11-14 (3.50 USD/h, ml.g5.xlarge real-time); "
-        "instance: cloudprice.net eu-north-1 2026-11-14, to confirm in the SageMaker price list"
-    )
-    block_budget_usd: float = Field(default=30, gt=0)
-    block_started_at: dt.date = dt.date(2026, 11, 14)
+    # Block 5 local reranker (005-local-reranker, D-05, D-12, D-16).
+    reranker_backend: Literal["local"] = "local"
+    reranker_model_id: str = "cross-encoder/ettin-reranker-150m-v1"
+    reranker_revision: str | None = None  # None = the cached snapshot
+    reranker_device: Literal["cuda", "cpu"] = "cuda"  # no auto: a fallback would hide the device (D-06)
+    reranker_dtype: Literal["float32", "float16"] = "float16"  # weights; cpu needs float32 (D-16)
+    reranker_max_length: int = Field(default=4096, gt=0)  # covers the longest stored recipe (spike T-01)
+    reranker_batch_size: int = Field(default=16, gt=0)
     dev_concurrency: int = Field(default=4, ge=1, le=16)
 
     @field_validator("aws_region")
@@ -98,11 +86,11 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _leftover_after_heartbeat(self) -> Self:
-        if self.reranker_leftover_after_s <= self.reranker_heartbeat_s:
+    def _cpu_needs_float32(self) -> Self:
+        if self.reranker_device == "cpu" and self.reranker_dtype == "float16":
             raise ValueError(
-                "reranker_leftover_after_s must exceed reranker_heartbeat_s, "
-                "or a live session could look stale"
+                "reranker_dtype must be float32 when reranker_device is cpu "
+                "(fp16 weights are for the GPU only; set RECIPES_RAG_RERANKER_DTYPE=float32, D-16)"
             )
         return self
 

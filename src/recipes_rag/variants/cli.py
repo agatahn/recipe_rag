@@ -11,7 +11,8 @@ from collections.abc import Callable, Sequence
 
 from recipes_rag.config import get_settings
 from recipes_rag.core.pipeline import PipelineDeps, run_query
-from recipes_rag.errors import RecipesRagError
+from recipes_rag.core.rerank import check_local_reranker
+from recipes_rag.errors import RecipesRagError, RerankerUnavailableError
 from recipes_rag.variants.deps import build_deps
 from recipes_rag.variants.registry import VARIANTS
 
@@ -30,10 +31,6 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("query", help="the request in plain English")
     parser.add_argument("--variant", default="v1", help=f"one of: {', '.join(VARIANTS)} (default v1)")
     parser.add_argument("--json", action="store_true", help="print the output contract and the trace")
-    parser.add_argument(
-        "--reranker-endpoint",
-        help="name of a running reranker endpoint (needed for v1 and the controls that rerank)",
-    )
     args = parser.parse_args(argv)
     if args.variant not in VARIANTS:
         parser.error(f"unknown variant {args.variant!r}; choose one of: {', '.join(VARIANTS)}")
@@ -51,7 +48,13 @@ def main(argv: Sequence[str] | None = None, *, build: DepsBuilder = build_deps) 
     spec = VARIANTS[args.variant]
     try:
         settings = get_settings()
-        deps = build(settings, [spec], reranker_endpoint=args.reranker_endpoint)
+        if spec.rerank:  # checked before anything is built: no pool, no paid call
+            try:
+                check_local_reranker(settings)
+            except RerankerUnavailableError as exc:
+                log.error("%s cannot run: %s", spec.name, exc)
+                return EXIT_QUERY_FAILED
+        deps = build(settings, [spec])
         try:
             run_id = f"adhoc-{time.strftime('%Y%m%d-%H%M%S')}"
             result = run_query(spec, args.query, deps, run_id=run_id, query_id="adhoc")
