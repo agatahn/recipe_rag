@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from pydantic import BaseModel, Field, field_validator
@@ -24,8 +24,10 @@ from recipes_rag.core.llm_calls import CallRecorder
 from recipes_rag.core.parser import ParsedQuery, QueryParser
 from recipes_rag.core.rerank import Reranker
 from recipes_rag.core.retrieval import (
+    QueryEncoder,
     RetrievalDeps,
     RetrievalSwitches,
+    elapsed_ms,
     record_embed,
     retrieve,
 )
@@ -123,10 +125,6 @@ class PipelineResult:
             raise ValueError("a pipeline result has an output or a trace error, never both or neither")
 
 
-class QueryEncoder(Protocol):
-    def encode_query_with_tokens(self, query: str) -> tuple[np.ndarray, int | None]: ...
-
-
 @dataclass(frozen=True)
 class PipelineDeps:
     """Everything `run_query` calls out to. Steps depend on these protocols, not on AWS or the
@@ -147,10 +145,6 @@ class PipelineDeps:
     def close(self) -> None:
         for closer in self.closers:
             closer()
-
-
-def _ms(started: float) -> int:
-    return round((time.perf_counter() - started) * 1000)
 
 
 def run_query(
@@ -186,7 +180,7 @@ def _run_v0(
 
         step = time.perf_counter()
         hits = deps.search.vector_top(spec.embedding, vector, deps.settings.final_k)
-        timings["search"] = _ms(step)
+        timings["search"] = elapsed_ms(step)
         candidates = tuple({"recipe_id": h.recipe_id, "vec_rank": h.vec_rank, "score": h.score} for h in hits)
 
         ids = [h.recipe_id for h in hits]
@@ -199,13 +193,13 @@ def _run_v0(
             text, retried = answer.text, answer.retries
         else:
             text = "No recipes were found for this request."
-        timings["answer"] = _ms(step)
+        timings["answer"] = elapsed_ms(step)
     except ModelCallError as exc:
         log.warning("%s failed for %s: %s", spec.name, query_id, exc)
-        timings["total"] = _ms(started)
+        timings["total"] = elapsed_ms(started)
         trace = Trace(variant=spec.name, candidates=candidates, timings_ms=timings, error=str(exc))
         return PipelineResult(output=None, trace=trace)
-    timings["total"] = _ms(started)
+    timings["total"] = elapsed_ms(started)
     trace = Trace(variant=spec.name, candidates=candidates, timings_ms=timings, retried_calls=retried)
     return PipelineResult(output=VariantOutput(recipe_ids=ids, answer=text, status="ok"), trace=trace)
 
@@ -220,7 +214,7 @@ def _embed(
 ) -> np.ndarray:
     started = time.perf_counter()
     vector, tokens = deps.encoders[spec.embedding.key].encode_query_with_tokens(text)
-    timings["embed"] = _ms(started)
+    timings["embed"] = elapsed_ms(started)
     record_embed(deps.recorder, spec.name, spec.embedding, run_id, query_id, tokens, timings["embed"])
     return vector
 
@@ -228,7 +222,7 @@ def _embed(
 def _refusal(
     trace: dict[str, Any], kind: Literal["contradiction", "empty_filter"], text: str, started: float
 ) -> PipelineResult:
-    trace["timings_ms"]["total"] = _ms(started)
+    trace["timings_ms"]["total"] = elapsed_ms(started)
     return PipelineResult(
         output=VariantOutput(recipe_ids=[], answer=text, status="refused"),
         trace=Trace(refusal=kind, **trace),
@@ -259,7 +253,7 @@ def _run_v1(
             if deps.parser is None:
                 raise ValueError(f"{spec.name} needs a parser in PipelineDeps")
             parsed = deps.parser.parse(query, run_id=run_id, query_id=query_id, variant=spec.name)
-        timings["parse"] = _ms(step)
+        timings["parse"] = elapsed_ms(step)
         trace["parse"] = parsed.model_dump(mode="json")
 
         retrieval = retrieve(
@@ -284,7 +278,7 @@ def _run_v1(
             return _refusal(trace, retrieval.refusal, retrieval.refusal_text, started)
         final_ids = list(retrieval.ids)
         if not final_ids:
-            timings["total"] = _ms(started)
+            timings["total"] = elapsed_ms(started)
             output = VariantOutput(
                 recipe_ids=[], answer="No recipes were found for this request.", status="ok"
             )
@@ -294,14 +288,14 @@ def _run_v1(
         answer = deps.answerer.answer(
             query, [retrieval.docs[i] for i in final_ids], run_id=run_id, query_id=query_id, variant=spec.name
         )
-        timings["answer"] = _ms(step)
+        timings["answer"] = elapsed_ms(step)
         retried = answer.retries
     except RerankerUnavailableError:
         raise
     except (ModelCallError, ParserError, RerankerError) as exc:
         log.warning("%s failed for %s: %s", spec.name, query_id, exc)
-        timings["total"] = _ms(started)
+        timings["total"] = elapsed_ms(started)
         return PipelineResult(output=None, trace=Trace(error=str(exc), **trace))
-    timings["total"] = _ms(started)
+    timings["total"] = elapsed_ms(started)
     output = VariantOutput(recipe_ids=final_ids, answer=answer.text, status="ok")
     return PipelineResult(output=output, trace=Trace(retried_calls=retried, **trace))

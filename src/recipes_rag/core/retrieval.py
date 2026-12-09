@@ -12,11 +12,13 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal, Protocol
+
+import numpy as np
 
 from recipes_rag.config import Settings
 from recipes_rag.core.answer import refusal_text
-from recipes_rag.core.contradictions import find_conflicts
+from recipes_rag.core.contradictions import Constraints, find_conflicts
 from recipes_rag.core.embeddings.models import EmbeddingModel
 from recipes_rag.core.embeddings.titan import cost_usd as titan_cost_usd
 from recipes_rag.core.llm_calls import CallRecorder, ModelCall
@@ -28,12 +30,13 @@ from recipes_rag.core.topics import Topic
 from recipes_rag.dictionary import Dictionary
 from recipes_rag.errors import EmptyRankingTextError, RerankerUnavailableError
 
-if TYPE_CHECKING:
-    from recipes_rag.core.pipeline import QueryEncoder
-
 log = logging.getLogger(__name__)
 
 RECHECK_DEPTH = 10
+
+
+class QueryEncoder(Protocol):
+    def encode_query_with_tokens(self, query: str) -> tuple[np.ndarray, int | None]: ...
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,7 @@ class Retrieval:
     not_enforced: tuple[str, ...] = ()
 
 
-def _ms(started: float) -> int:
+def elapsed_ms(started: float) -> int:
     return round((time.perf_counter() - started) * 1000)
 
 
@@ -150,7 +153,7 @@ def retrieve(
 
     started = time.perf_counter()
     vector, tokens = deps.encoders[switches.embedding.key].encode_query_with_tokens(inputs.search_text)
-    timings["embed"] = _ms(started)
+    timings["embed"] = elapsed_ms(started)
     record_embed(deps.recorder, variant, switches.embedding, run_id, query_id, tokens, timings["embed"])
 
     settings = deps.settings
@@ -169,7 +172,7 @@ def retrieve(
         search_args["exclude_ids"] = exclude_ids
     step = time.perf_counter()
     hits = deps.search.hybrid_search(**search_args)
-    timings["search"] = _ms(step)
+    timings["search"] = elapsed_ms(step)
     trace["candidates"] = tuple(_candidate(h) for h in hits)
     if not hits:
         return _no_hits(deps, switches, search_args, constraints, timings, step, not_enforced, exclude_ids)
@@ -189,7 +192,7 @@ def retrieve(
         query_id=query_id,
         variant=variant,
     )
-    timings["rerank"] = _ms(step)
+    timings["rerank"] = elapsed_ms(step)
     trace["rerank_truncated"] = outcome.truncated
     trace["rerank"] = tuple({"recipe_id": r.recipe_id, "score": r.score} for r in outcome.results)
     ids = tuple(r.recipe_id for r in outcome.results)
@@ -200,20 +203,26 @@ def _no_hits(
     deps: RetrievalDeps,
     switches: RetrievalSwitches,
     search_args: dict[str, Any],
-    constraints: Any,
+    constraints: Constraints,
     timings: dict[str, int],
     search_started: float,
     not_enforced: tuple[str, ...],
     exclude_ids: tuple[int, ...],
 ) -> Retrieval:
-    """Nothing came back: all left out by id (ok), an empty filter (refusal), or an empty result."""
+    """Nothing came back: all left out by id (ok), an empty filter (refusal), or an empty result.
+
+    Cost: when `exclude_ids` is given, this runs a second vector scan over the whole filtered set
+    (without the id exclusion, `RECHECK_DEPTH` rows) to tell "all left out" from "filter matches
+    nothing". It only runs when the first search returned nothing; `timings["search"]` then covers
+    both scans.
+    """
     if exclude_ids:
         recheck = {k: v for k, v in search_args.items() if k != "exclude_ids"}
         recheck.update(depth=RECHECK_DEPTH, fused=RECHECK_DEPTH, keywords_query="")
-        if deps.search.hybrid_search(**recheck):
-            timings["search"] = _ms(search_started)
+        found = bool(deps.search.hybrid_search(**recheck))
+        timings["search"] = elapsed_ms(search_started)
+        if found:
             return Retrieval(all_left_out=True, not_enforced=not_enforced)
-        timings["search"] = _ms(search_started)
     if switches.filter and (constraints.diets or constraints.exclude or constraints.require):
         text = refusal_text(None, constraints)
         return Retrieval(refusal="empty_filter", refusal_text=text, not_enforced=not_enforced)
