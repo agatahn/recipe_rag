@@ -96,3 +96,7 @@ class PreflightError(RecipesRagError):
 
 class CredentialsExpiredError(RecipesRagError):
     """The AWS login expired during a run; the run stops cleanly and can be resumed (FR-023a)."""
+
+
+class EmptyRankingTextError(RecipesRagError):
+    """The ranking text is empty once hard constraints are stripped: a dish description is needed."""

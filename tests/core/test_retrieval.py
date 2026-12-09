@@ -7,13 +7,13 @@ from typing import Any
 
 import pytest
 from pipeline_fakes import Encoder, Reranker, Search
-from recipes_rag.core.retrieval import Retrieval, RetrievalDeps, RetrievalSwitches, retrieve
 
 from recipes_rag.config import get_settings
 from recipes_rag.core.embeddings.models import TITAN
 from recipes_rag.core.llm_calls import ModelCall
 from recipes_rag.core.parser import ParsedQuery
 from recipes_rag.core.pipeline import QueryEncoder
+from recipes_rag.core.retrieval import Retrieval, RetrievalDeps, RetrievalSwitches, retrieve
 from recipes_rag.core.search import SearchHit
 from recipes_rag.core.topics import load_topics
 from recipes_rag.dictionary import Dictionary, Diet

@@ -5,13 +5,13 @@ from __future__ import annotations
 import numpy as np
 import psycopg
 import pytest
-from recipes_rag.core.retrieval import RetrievalDeps, RetrievalSwitches, retrieve
 from search_fixtures import FixtureRecipe, insert_recipes, query_vector
 
 from recipes_rag.config import get_settings
 from recipes_rag.core.contradictions import Constraints
 from recipes_rag.core.embeddings.models import TITAN
 from recipes_rag.core.parser import ParsedQuery
+from recipes_rag.core.retrieval import RetrievalDeps, RetrievalSwitches, retrieve
 from recipes_rag.core.search import RecipeDoc, SearchHit, fetch_texts, hybrid_search
 from recipes_rag.core.topics import load_topics
 from recipes_rag.dictionary import Dictionary, Diet

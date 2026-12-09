@@ -83,16 +83,21 @@ def _filter_clauses(constraints: Constraints | None) -> list[sql.SQL]:
     return clauses
 
 
-def hybrid_sql(model: EmbeddingModel, *, constraints: Constraints | None, use_fts: bool) -> sql.Composed:
+def hybrid_sql(
+    model: EmbeddingModel, *, constraints: Constraints | None, use_fts: bool, exclude: bool = False
+) -> sql.Composed:
     """One statement: the filter first, then both channels over the filtered set, fused by RRF.
 
     The vector channel is an exact scan of the filtered set, so the result is deterministic. The
     full-text channel is left out when `use_fts` is false (the caller passes no keywords then).
+    With `exclude`, recipes whose id is in the `skip_ids` parameter are left out of the filtered set.
     """
     if MODELS.get(model.key) != model:
         raise ValueError(f"unknown embedding model {model.key!r}")
     column = sql.Identifier(model.column)
     clauses = _filter_clauses(constraints)
+    if exclude:
+        clauses.append(sql.SQL("id <> ALL(%(skip_ids)s::bigint[])"))
     where = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(clauses) if clauses else sql.SQL("")
     parts: list[sql.Composable] = [
         sql.SQL("filtered AS (SELECT id FROM recipes{where})").format(where=where),
@@ -135,11 +140,17 @@ def hybrid_search(
     depth: int,
     rrf_k: int,
     fused: int,
+    exclude_ids: Sequence[int] = (),
 ) -> list[SearchHit]:
-    """Filtered vector + full-text search fused with RRF; an empty list means nothing passed."""
+    """Filtered vector + full-text search fused with RRF; an empty list means nothing passed.
+
+    `exclude_ids` are recipe ids left out of both channels, before fusion.
+    """
     use_text = use_fts and bool(keywords_query.strip())
-    query = hybrid_sql(model, constraints=constraints, use_fts=use_text)
+    query = hybrid_sql(model, constraints=constraints, use_fts=use_text, exclude=bool(exclude_ids))
     params: dict[str, Any] = {"qvec": qvec, "depth": depth, "rrf_k": rrf_k, "fused": fused}
+    if exclude_ids:
+        params["skip_ids"] = [int(i) for i in exclude_ids]
     if use_text:
         params["keywords"] = keywords_query
     if constraints is not None:

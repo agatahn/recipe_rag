@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from recipes_rag.eval.runs.rerank_compare import compare_rankings
 
 from recipes_rag.config import get_settings
 from recipes_rag.core.embeddings.local import cached_revision
 from recipes_rag.core.rerank.local import LocalCrossEncoderReranker
+from recipes_rag.eval.runs.rerank_compare import compare_rankings
 
 pytestmark = pytest.mark.models
 

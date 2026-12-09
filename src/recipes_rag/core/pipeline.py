@@ -12,7 +12,6 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -20,15 +19,17 @@ import numpy as np
 from pydantic import BaseModel, Field, field_validator
 
 from recipes_rag.config import Settings
-from recipes_rag.core.answer import Answerer, refusal_text
-from recipes_rag.core.contradictions import find_conflicts
-from recipes_rag.core.embeddings.models import EmbeddingModel
-from recipes_rag.core.embeddings.titan import cost_usd as titan_cost_usd
-from recipes_rag.core.llm_calls import CallRecorder, ModelCall
+from recipes_rag.core.answer import Answerer
+from recipes_rag.core.llm_calls import CallRecorder
 from recipes_rag.core.parser import ParsedQuery, QueryParser
-from recipes_rag.core.query_text import hard_constraints, ranking_inputs, sanitize_keywords
 from recipes_rag.core.rerank import Reranker
-from recipes_rag.core.search import RecipeDoc, SearchBackend
+from recipes_rag.core.retrieval import (
+    RetrievalDeps,
+    RetrievalSwitches,
+    record_embed,
+    retrieve,
+)
+from recipes_rag.core.search import SearchBackend
 from recipes_rag.core.topics import Topic
 from recipes_rag.dictionary import Dictionary
 from recipes_rag.errors import ModelCallError, ParserError, RerankerError, RerankerUnavailableError
@@ -152,30 +153,6 @@ def _ms(started: float) -> int:
     return round((time.perf_counter() - started) * 1000)
 
 
-def _record_embed(
-    deps: PipelineDeps, spec: VariantSpec, run_id: str, query_id: str, tokens: int | None, latency_ms: int
-) -> None:
-    model: EmbeddingModel = spec.embedding
-    titan = tokens is not None
-    cost = Decimal(str(titan_cost_usd(tokens))).quantize(Decimal("0.000001")) if titan else Decimal(0)
-    deps.recorder(
-        ModelCall(
-            run_id=run_id,
-            query_id=query_id,
-            variant=spec.name,
-            step="embed",
-            model=model.model_id,
-            backend="bedrock" if titan else "local",
-            tokens_in=tokens,
-            tokens_out=None,
-            latency_ms=latency_ms,
-            cost_usd=cost,
-            cost_equivalent_usd=None,
-            status="ok",
-        )
-    )
-
-
 def run_query(
     spec: VariantSpec,
     query: str,
@@ -244,17 +221,8 @@ def _embed(
     started = time.perf_counter()
     vector, tokens = deps.encoders[spec.embedding.key].encode_query_with_tokens(text)
     timings["embed"] = _ms(started)
-    _record_embed(deps, spec, run_id, query_id, tokens, timings["embed"])
+    record_embed(deps.recorder, spec.name, spec.embedding, run_id, query_id, tokens, timings["embed"])
     return vector
-
-
-def _candidate(hit: Any) -> dict[str, Any]:
-    return {
-        "recipe_id": hit.recipe_id,
-        "vec_rank": hit.vec_rank,
-        "fts_rank": hit.fts_rank,
-        "score": hit.score,
-    }
 
 
 def _refusal(
@@ -294,73 +262,37 @@ def _run_v1(
         timings["parse"] = _ms(step)
         trace["parse"] = parsed.model_dump(mode="json")
 
-        constraints, mappings = hard_constraints(parsed, deps.dictionary)
-        trace["mapping"] = {
-            kind: {"entries": sorted(m.entries), "unmapped": list(m.unmapped)} for kind, m in mappings.items()
-        }
-        conflicts = find_conflicts(constraints, deps.dictionary)
-        trace["conflicts"] = tuple(c.explanation for c in conflicts)
-        if conflicts:
-            return _refusal(trace, "contradiction", refusal_text(conflicts, constraints), started)
-
-        inputs = ranking_inputs(parsed, constraints.exclude, deps.dictionary, query=query, topics=deps.topics)
-        keywords_query = sanitize_keywords(inputs.keywords)
-        trace["ranking_inputs"] = {
-            "search_text": inputs.search_text,
-            "keywords": list(inputs.keywords),
-            "keywords_query": keywords_query,
-            "removed": list(inputs.removed),
-        }
-
-        vector = _embed(deps, spec, inputs.search_text, run_id, query_id, timings)
-        settings = deps.settings
-        step = time.perf_counter()
-        hits = deps.search.hybrid_search(
-            model=spec.embedding,
-            qvec=vector,
-            keywords_query=keywords_query,
-            constraints=constraints if spec.filter else None,
-            use_fts=spec.fts,
-            depth=settings.channel_depth,
-            rrf_k=settings.rrf_k,
-            fused=settings.fused_depth,
+        retrieval = retrieve(
+            parsed,
+            query,
+            RetrievalDeps(
+                search=deps.search,
+                encoders=deps.encoders,
+                recorder=deps.recorder,
+                settings=deps.settings,
+                dictionary=deps.dictionary,
+                topics=deps.topics,
+                reranker=deps.reranker,
+            ),
+            RetrievalSwitches(embedding=spec.embedding, filter=spec.filter, fts=spec.fts, rerank=spec.rerank),
+            trace,
+            run_id=run_id,
+            query_id=query_id,
+            variant=spec.name,
         )
-        timings["search"] = _ms(step)
-        trace["candidates"] = tuple(_candidate(h) for h in hits)
-        if not hits:
-            if spec.filter and (constraints.diets or constraints.exclude or constraints.require):
-                return _refusal(trace, "empty_filter", refusal_text(None, constraints), started)
+        if retrieval.refusal is not None and retrieval.refusal_text is not None:
+            return _refusal(trace, retrieval.refusal, retrieval.refusal_text, started)
+        final_ids = list(retrieval.ids)
+        if not final_ids:
             timings["total"] = _ms(started)
             output = VariantOutput(
                 recipe_ids=[], answer="No recipes were found for this request.", status="ok"
             )
             return PipelineResult(output=output, trace=Trace(**trace))
 
-        fused_ids = [h.recipe_id for h in hits]
-        docs: dict[int, RecipeDoc] = deps.search.fetch_texts(fused_ids)
-        if spec.rerank:
-            if deps.reranker is None:
-                raise RerankerUnavailableError(f"{spec.name} needs a reranker, none is available")
-            step = time.perf_counter()
-            outcome = deps.reranker.rerank(
-                inputs.search_text,
-                [(i, docs[i].text) for i in fused_ids],
-                settings.final_k,
-                run_id=run_id,
-                query_id=query_id,
-                variant=spec.name,
-            )
-            timings["rerank"] = _ms(step)
-            ranked = outcome.results
-            trace["rerank_truncated"] = outcome.truncated
-            trace["rerank"] = tuple({"recipe_id": r.recipe_id, "score": r.score} for r in ranked)
-            final_ids = [r.recipe_id for r in ranked]
-        else:
-            final_ids = fused_ids[: settings.final_k]
-
         step = time.perf_counter()
         answer = deps.answerer.answer(
-            query, [docs[i] for i in final_ids], run_id=run_id, query_id=query_id, variant=spec.name
+            query, [retrieval.docs[i] for i in final_ids], run_id=run_id, query_id=query_id, variant=spec.name
         )
         timings["answer"] = _ms(step)
         retried = answer.retries
