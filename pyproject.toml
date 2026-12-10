@@ -18,6 +18,7 @@ dependencies = [
     "pydantic-settings>=2.16",
     "python-dotenv>=1.2.4",
     "tenacity>=9.2",
+    "mcp>=2.3,<3",
 ]
 
 [project.optional-dependencies]
