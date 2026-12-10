@@ -14,7 +14,7 @@ embedding model. The main design principles and decisions are summarised in
 the decision log and the feature specifications are working documents (in Polish) kept outside this
 repository.
 
-> Status: the index, the evaluation set and the comparison of all eight variants are in place, including the pre-registered comparisons G1 and G2, which both hold (see [Results](#results)). Still to come: further validation of the judges and an MCP server.
+> Status: the index, the evaluation set and the comparison of all eight variants are in place, including the pre-registered comparisons G1 and G2, which both hold (see [Results](#results)). A local MCP server lets Claude Code search the recipes (see [MCP server for Claude Code](#mcp-server-for-claude-code)). Still to come: further validation of the judges.
 
 ## Design principles and key decisions
 
@@ -154,7 +154,8 @@ limit (about 1.4 recipes/s, throttled above a few requests per second), not the 
 
 ## Variants
 
-The eight variants are switches over one code path (`core/pipeline.py`); a control variant turns off or
+The eight variants are switches over one code path (`core/pipeline.py`, with the V1 steps up to the
+reranker in `core/retrieval.py`, which the MCP server shares); a control variant turns off or
 replaces exactly one step of V1.
 
 | Variant | Parser | SQL filter | Full text | Reranker | Notes |
@@ -312,3 +313,58 @@ on the LLM parser, refused 3 of the 4. No variant refused a feasible query.
 
 The earlier run [test-ee37d755-a0b0d77d](results/test-ee37d755-a0b0d77d.md), made without the reranked
 variants, is superseded by this one.
+
+## MCP server for Claude Code
+
+`recipes-mcp` is a local [MCP](https://modelcontextprotocol.io) server over stdio. Claude Code is the
+agent: it plans, calls the search as often as it needs and writes the answer. The server only runs
+the V1 retrieval and makes no LLM call of its own: no parser and no generated answer.
+
+**Prerequisites.** The database (`docker compose up -d`) with Titan embeddings loaded, the Ettin
+weights in the local Hugging Face cache, a CUDA GPU for the reranker, and AWS credentials for the
+Titan query embedding (`AWS_PROFILE` in `.env`). The server starts without them; the first tool call
+that needs a missing part returns an error that names the fix, and the next call tries again.
+
+**Register it** once, from the folder where you run Claude Code (`local` scope keeps the machine
+path out of any committed file):
+
+```
+claude mcp add --transport stdio --scope local recipes -- uv run --directory <absolute path to this repo> recipes-mcp
+```
+
+**Tools.**
+
+- `search_recipes`: `diets` (`vegan`, `vegetarian`, `gluten_free`, `dairy_free`, `nut_free`),
+  `require_ingredients` and `exclude_ingredients` (at most 20 phrases), `ranking_text` (a short
+  description of the dish, at most 500 characters, without diets or excluded ingredients),
+  `keywords` (up to 8 literal terms), `exclude_ids` (up to 100 recipe ids to leave out, for example
+  ones already chosen) and `limit` (1 to 10, default 10). It returns up to 10 recipes with id, title
+  and ingredient lines, or a refusal with an explanation (a contradiction such as vegan with egg, or
+  constraints no recipe meets).
+- `get_recipe`: the full text of one recipe (ingredient lines and directions), for checking a
+  recipe before using it.
+
+**Limits.** Diet tags and the filters come from ingredient lines only, so a diet tag means that no
+line was detected that violates the diet; it is not a guarantee. Ingredient phrases that the
+dictionary does not know, or phrases with alternatives ("butter or margarine"), are searched but not
+filtered; every response lists them under `not_enforced`. A search takes about one second on a
+laptop GPU after the first call, which loads the reranker.
+
+**Example.** Asked "Plan vegan breakfasts for 5 days: 2 sweet and 3 savoury. Use the recipes
+tools.", Claude Code made three vegan searches (the third left out the recipes it had already seen)
+and opened all five chosen recipes with `get_recipe`. The plan:
+
+| Day | Type | Recipe |
+|---|---|---|
+| Mon | savoury | Spinach And Sweet Potato Tofu Scramble |
+| Tue | sweet | Vegan Oatmeal Pancakes |
+| Wed | savoury | Avocado Toast With Tomato-Corn Salsa |
+| Thu | savoury | Southwest Breakfast Hash |
+| Fri | sweet | Warm Quinoa Breakfast Porridge |
+
+It also dropped one vegan-tagged pancake recipe because one ingredient line offered dairy yoghurt as
+an alternative to a plant-based one: exactly the case the diet-tag note describes.
+
+Extracting the shared V1 function changed code under the variant freeze, without changing any
+variant's output (characterization tests). `recipes-eval run --split test` is therefore refused
+until a new variant freeze.
