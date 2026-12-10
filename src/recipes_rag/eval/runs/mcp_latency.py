@@ -1,5 +1,7 @@
 """`recipes-eval mcp-latency`: wall times of `search_recipes` through the MCP server (AC-5.1, D-13).
 
+The command exits non-zero when any call failed; failed calls stay out of the percentiles.
+
 The dev queries that reach search (active, not contradictions) are sent with their oracle
 constraints mapped to the tool fields (`search_text` becomes `ranking_text`), n = 10 and no ids
 left out. Calls go through the in-process MCP client, so the time covers the whole tool path.
@@ -94,12 +96,12 @@ async def _time_calls(server: Any, requests: Sequence[Request], repeat: int) -> 
 def run_latency(server: Any, requests: Sequence[Request], *, repeat: int, out: Path) -> dict[str, Any]:
     """Run every request `repeat` times, write the summary to `out` as JSON and return it.
 
-    p50 and p95 use the nearest-rank method over the wall times of all calls except the very first
-    (it loads the model, D-13). Calls that ended in an error are recorded and counted in
-    `n_errors` but are kept in the percentiles: a slow failure is still time the caller waited.
+    p50 and p95 use the nearest-rank method over the wall times of the successful calls, leaving out
+    the very first call overall (it loads the model, D-13). Calls that ended in an error are recorded
+    and counted in `n_errors` but not in the percentiles.
     """
     calls = asyncio.run(_time_calls(server, requests, repeat))
-    times = [c["wall_ms"] for c in calls[1:]]
+    times = [c["wall_ms"] for c in calls[1:] if not c["is_error"]]
     summary: dict[str, Any] = {
         "n_queries": len(requests),
         "repeat": repeat,
@@ -120,7 +122,7 @@ def run_mcp_latency(args: argparse.Namespace, settings: Settings) -> bool:
     requests = latency_requests(queries)
     resources = Resources(settings)
     try:
-        summary = run_latency(build_server(resources), requests, repeat=args.repeat, out=Path(args.out))
+        summary = run_latency(build_server(resources), requests, repeat=args.repeat, out=args.out)
     finally:
         resources.close()
     log.info(
@@ -132,13 +134,25 @@ def run_mcp_latency(args: argparse.Namespace, settings: Settings) -> bool:
         summary["n_errors"],
         args.out,
     )
+    if summary["n_errors"]:
+        log.error("mcp-latency: %d of %d calls failed", summary["n_errors"], len(summary["calls"]))
+        return False
     return True
+
+
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
 
 
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:  # pyright: ignore[reportPrivateUsage]
     parser = subparsers.add_parser(
         "mcp-latency", help="wall times of search_recipes through the in-process MCP client (AC-5.1)"
     )
-    parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT, help="calls per query (default: 3)")
+    parser.add_argument(
+        "--repeat", type=_positive_int, default=DEFAULT_REPEAT, help="calls per query (default: 3)"
+    )
     parser.add_argument("--out", required=True, type=Path, help="the evidence file (JSON)")
     parser.set_defaults(run=run_mcp_latency)
