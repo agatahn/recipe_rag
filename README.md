@@ -351,7 +351,8 @@ filtered; every response lists them under `not_enforced`. A search takes about o
 laptop GPU after the first call, which loads the reranker.
 
 **Example.** Asked "Plan vegan breakfasts for 5 days: 2 sweet and 3 savoury. Use the recipes
-tools.", Claude Code made three vegan searches (the third left out the recipes it had already seen)
+tools.", Claude Code made three vegan searches (the third left out the ten recipes its savoury search had
+returned)
 and opened all five chosen recipes with `get_recipe`. The plan:
 
 | Day | Type | Recipe |
