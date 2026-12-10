@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from recipes_rag.eval.runs.mcp_latency import latency_requests, run_latency
-
 from mcp_fakes import Rig
 from recipes_rag.eval.cli import build_parser
 from recipes_rag.eval.paths import QUERIES_PATH
 from recipes_rag.eval.queries.files import read_queries_file
+from recipes_rag.eval.runs.mcp_latency import latency_requests, run_latency
 
 
 def test_latency_command_writes_times(tmp_path: Path) -> None:

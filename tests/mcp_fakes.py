@@ -14,11 +14,11 @@ from typing import Any
 import numpy as np
 from mcp import Client
 from mcp.types import CallToolResult
-from recipes_rag.mcp_server import Factories, Resources, build_server
 
 from recipes_rag.config import Settings, get_settings
 from recipes_rag.core.rerank import RerankOutcome, RerankResult
 from recipes_rag.core.search import RecipeDoc, SearchHit
+from recipes_rag.mcp_server import Factories, Resources, build_server
 
 
 def doc(recipe_id: int) -> RecipeDoc:

@@ -11,7 +11,6 @@ from typing import Any
 
 import psycopg
 import pytest
-from recipes_rag.mcp_server import NOTE, V1_SWITCHES, open_reranker
 
 from mcp_fakes import Rig, doc, list_tools, text_of
 from recipes_rag import mcp_server
@@ -25,6 +24,7 @@ from recipes_rag.errors import (
     RerankerError,
     RerankerUnavailableError,
 )
+from recipes_rag.mcp_server import NOTE, V1_SWITCHES, open_reranker
 from recipes_rag.variants.registry import VARIANTS
 
 DIETS = {"vegan", "vegetarian", "gluten_free", "dairy_free", "nut_free"}

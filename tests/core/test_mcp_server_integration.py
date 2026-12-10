@@ -8,13 +8,13 @@ from typing import Any
 import numpy as np
 import psycopg
 import pytest
-from recipes_rag.mcp_server import Factories, Resources, build_server
 from search_fixtures import FixtureRecipe, insert_recipes, query_vector
 
 from mcp_fakes import FakeReranker, call_tool
 from recipes_rag.config import get_settings
 from recipes_rag.core.embeddings.models import TITAN
 from recipes_rag.core.search import RecipeDoc, SearchHit, fetch_texts, hybrid_search
+from recipes_rag.mcp_server import Factories, Resources, build_server
 
 pytestmark = pytest.mark.integration
 
