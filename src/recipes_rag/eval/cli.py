@@ -54,7 +54,7 @@ def _register_builtin_commands() -> None:
     from recipes_rag.eval.judges import commands as judge_commands
     from recipes_rag.eval.queries import commands as query_commands
     from recipes_rag.eval.runs import commands as run_commands
-    from recipes_rag.eval.runs import rerank_compare
+    from recipes_rag.eval.runs import mcp_latency, rerank_compare
     from recipes_rag.eval.validation import commands as validation_commands
 
     REGISTRARS.extend(
@@ -70,6 +70,7 @@ def _register_builtin_commands() -> None:
             report_job.register,
             run_commands.register,
             rerank_compare.register,
+            mcp_latency.register,
         ]
     )
 

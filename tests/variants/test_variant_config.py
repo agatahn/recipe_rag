@@ -185,3 +185,15 @@ def test_instruction_empty_for_models_without_one(settings: Settings) -> None:
     qwen = config_as_dict(variant_config(settings.model_copy(update={"reranker_model_id": QWEN_RERANKER})))
     prompt = prompts.load_prompt("rerank_instruction")
     assert qwen["reranker_instruction"] == {"version": prompt.version, "sha256": prompt.sha256}
+
+
+def test_fingerprints_equal_freeze_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-4.2 (006): the V1 extraction leaves every variant's configuration fingerprint equal to the
+    record of `variants-freeze-2` (offline: revisions come from the record, not the cache)."""
+    frozen = tomllib.loads(FREEZE_1.read_text(encoding="utf-8"))  # the record file now holds freeze 2
+    assert frozen["number"] == 2
+    revisions = {e["model_id"]: e.get("revision") for e in frozen["config"]["embeddings"].values()}
+    revisions[frozen["config"]["reranker_model_id"]] = frozen["config"]["reranker_revision"]
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.setattr(variant_config_module, "cached_revision", lambda model_id: revisions.get(model_id))
+    assert _per_variant(get_settings(env_file=None)) == frozen["variant_fingerprints"]

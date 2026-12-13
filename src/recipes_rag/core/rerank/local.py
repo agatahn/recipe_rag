@@ -55,8 +55,10 @@ def _load_model(settings: Settings, factory: CrossEncoderFactory | None) -> Cros
             model_kwargs={"dtype": settings.reranker_dtype},
         )
     except (OSError, RuntimeError, ValueError, ImportError) as exc:
-        reason = " ".join(str(exc).split())  # library messages span lines; the CLI prints one
-        raise RerankerUnavailableError(f"cannot load reranker {model_id}: {reason}") from exc
+        detail = " ".join(str(exc).split())  # library messages span lines; the CLI prints one
+        raise RerankerUnavailableError(
+            f"cannot load reranker {model_id}: {detail}", reason="load_failed"
+        ) from exc
 
 
 def _device_name(device: str) -> str:
@@ -65,12 +67,15 @@ def _device_name(device: str) -> str:
         import torch
     except (ImportError, OSError) as exc:  # OSError: a broken native library
         raise RerankerUnavailableError(
-            "the local reranker needs the optional dependencies: uv sync --extra local"
+            "the local reranker needs the optional dependencies: uv sync --extra local",
+            reason="not_installed",
         ) from exc
     if device != "cuda":
         return device
     if not torch.cuda.is_available():
-        raise RerankerUnavailableError("reranker device is cuda, but torch sees no cuda GPU")
+        raise RerankerUnavailableError(
+            "reranker device is cuda, but torch sees no cuda GPU", reason="no_device"
+        )
     return torch.cuda.get_device_name(0)
 
 
@@ -83,10 +88,13 @@ def check_local_reranker(settings: Settings) -> RerankerInfo:
     revision = cached_revision(model_id, pinned)
     if revision is None:
         wanted = model_id if pinned is None else f"{model_id} at pinned revision {pinned}"
-        raise RerankerUnavailableError(f"reranker {wanted} is not in the local Hugging Face cache")
+        raise RerankerUnavailableError(
+            f"reranker {wanted} is not in the local Hugging Face cache", reason="not_cached"
+        )
     if pinned is not None and pinned != revision:
         raise RerankerUnavailableError(
-            f"reranker {model_id} is pinned to revision {pinned}, but the cached revision is {revision}"
+            f"reranker {model_id} is pinned to revision {pinned}, but the cached revision is {revision}",
+            reason="revision_mismatch",
         )
     prompt = load_prompt("rerank_instruction") if model_id in INSTRUCTION_MODELS else None
     return RerankerInfo(

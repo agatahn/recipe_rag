@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from recipes_rag.eval.runs.rerank_compare import compare_rankings, compare_run
-
 from recipes_rag.core.rerank import RerankOutcome, RerankResult
 from recipes_rag.eval import cli
+from recipes_rag.eval.runs.rerank_compare import compare_rankings, compare_run
 
 
 def ranking(*ids: int) -> tuple[RerankResult, ...]:

@@ -1,0 +1,3688 @@
+{
+  "v0_titan_embed_failure": {
+    "output": null,
+    "trace": {
+      "candidates": [],
+      "conflicts": [],
+      "error": "titan throttled after retries",
+      "mapping": null,
+      "parse": null,
+      "ranking_inputs": null,
+      "refusal": null,
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "total"
+      ],
+      "variant": "v0_titan"
+    }
+  },
+  "v0_titan_ok": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "recipe_id": 100,
+          "score": 0.99,
+          "vec_rank": 1
+        },
+        {
+          "recipe_id": 101,
+          "score": 0.98,
+          "vec_rank": 2
+        },
+        {
+          "recipe_id": 102,
+          "score": 0.97,
+          "vec_rank": 3
+        },
+        {
+          "recipe_id": 103,
+          "score": 0.96,
+          "vec_rank": 4
+        },
+        {
+          "recipe_id": 104,
+          "score": 0.95,
+          "vec_rank": 5
+        },
+        {
+          "recipe_id": 105,
+          "score": 0.94,
+          "vec_rank": 6
+        },
+        {
+          "recipe_id": 106,
+          "score": 0.9299999999999999,
+          "vec_rank": 7
+        },
+        {
+          "recipe_id": 107,
+          "score": 0.92,
+          "vec_rank": 8
+        },
+        {
+          "recipe_id": 108,
+          "score": 0.91,
+          "vec_rank": 9
+        },
+        {
+          "recipe_id": 109,
+          "score": 0.9,
+          "vec_rank": 10
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": null,
+      "parse": null,
+      "ranking_inputs": null,
+      "refusal": null,
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "search",
+        "total"
+      ],
+      "variant": "v0_titan"
+    }
+  },
+  "v1_contradiction_without_credentials": {
+    "output": {
+      "answer": "These requirements contradict each other, so no recipe can satisfy them: vegan excludes egg.",
+      "recipe_ids": [],
+      "status": "refused"
+    },
+    "trace": {
+      "candidates": [],
+      "conflicts": [
+        "vegan excludes egg"
+      ],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [
+            "egg"
+          ],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [],
+        "keywords": [],
+        "require_ingredients": [
+          "eggs"
+        ],
+        "search_text": "omelette",
+        "topic": null
+      },
+      "ranking_inputs": null,
+      "refusal": "contradiction",
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "parse",
+        "total"
+      ],
+      "variant": "v1"
+    }
+  },
+  "v1_embed_failure": {
+    "output": null,
+    "trace": {
+      "candidates": [],
+      "conflicts": [],
+      "error": "titan throttled after retries",
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "parse",
+        "total"
+      ],
+      "variant": "v1"
+    }
+  },
+  "v1_empty_filter": {
+    "output": {
+      "answer": "No recipe in the collection matches all of these requirements: diet vegan; without peanut. Try relaxing one of them.",
+      "recipe_ids": [],
+      "status": "refused"
+    },
+    "trace": {
+      "candidates": [],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": "empty_filter",
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "embed",
+        "parse",
+        "search",
+        "total"
+      ],
+      "variant": "v1"
+    }
+  },
+  "v1_fewer_than_ten": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        5,
+        7,
+        9
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 7,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 5,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 9,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": [
+        {
+          "recipe_id": 5,
+          "score": 1.0
+        },
+        {
+          "recipe_id": 7,
+          "score": 0.99
+        },
+        {
+          "recipe_id": 9,
+          "score": 0.98
+        }
+      ],
+      "rerank_truncated": 0,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "parse",
+        "rerank",
+        "search",
+        "total"
+      ],
+      "variant": "v1"
+    }
+  },
+  "v1_no_filter_empty_result": {
+    "output": {
+      "answer": "No recipes were found for this request.",
+      "recipe_ids": [],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "embed",
+        "parse",
+        "search",
+        "total"
+      ],
+      "variant": "v1_no_filter"
+    }
+  },
+  "v1_no_filter_ok": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 100,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 101,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 102,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 103,
+          "score": 0.015625,
+          "vec_rank": 4
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 104,
+          "score": 0.015384615384615385,
+          "vec_rank": 5
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 105,
+          "score": 0.015151515151515152,
+          "vec_rank": 6
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 106,
+          "score": 0.014925373134328358,
+          "vec_rank": 7
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 107,
+          "score": 0.014705882352941176,
+          "vec_rank": 8
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 108,
+          "score": 0.014492753623188406,
+          "vec_rank": 9
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 109,
+          "score": 0.014285714285714285,
+          "vec_rank": 10
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 110,
+          "score": 0.014084507042253521,
+          "vec_rank": 11
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 111,
+          "score": 0.013888888888888888,
+          "vec_rank": 12
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 112,
+          "score": 0.0136986301369863,
+          "vec_rank": 13
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 113,
+          "score": 0.013513513513513514,
+          "vec_rank": 14
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 114,
+          "score": 0.013333333333333334,
+          "vec_rank": 15
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 115,
+          "score": 0.013157894736842105,
+          "vec_rank": 16
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 116,
+          "score": 0.012987012987012988,
+          "vec_rank": 17
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 117,
+          "score": 0.01282051282051282,
+          "vec_rank": 18
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 118,
+          "score": 0.012658227848101266,
+          "vec_rank": 19
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 119,
+          "score": 0.0125,
+          "vec_rank": 20
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 120,
+          "score": 0.012345679012345678,
+          "vec_rank": 21
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 121,
+          "score": 0.012195121951219513,
+          "vec_rank": 22
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 122,
+          "score": 0.012048192771084338,
+          "vec_rank": 23
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 123,
+          "score": 0.011904761904761904,
+          "vec_rank": 24
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 124,
+          "score": 0.011764705882352941,
+          "vec_rank": 25
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 125,
+          "score": 0.011627906976744186,
+          "vec_rank": 26
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 126,
+          "score": 0.011494252873563218,
+          "vec_rank": 27
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 127,
+          "score": 0.011363636363636364,
+          "vec_rank": 28
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 128,
+          "score": 0.011235955056179775,
+          "vec_rank": 29
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 129,
+          "score": 0.011111111111111112,
+          "vec_rank": 30
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 130,
+          "score": 0.01098901098901099,
+          "vec_rank": 31
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 131,
+          "score": 0.010869565217391304,
+          "vec_rank": 32
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 132,
+          "score": 0.010752688172043012,
+          "vec_rank": 33
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 133,
+          "score": 0.010638297872340425,
+          "vec_rank": 34
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 134,
+          "score": 0.010526315789473684,
+          "vec_rank": 35
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 135,
+          "score": 0.010416666666666666,
+          "vec_rank": 36
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 136,
+          "score": 0.010309278350515464,
+          "vec_rank": 37
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 137,
+          "score": 0.01020408163265306,
+          "vec_rank": 38
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 138,
+          "score": 0.010101010101010102,
+          "vec_rank": 39
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 139,
+          "score": 0.01,
+          "vec_rank": 40
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 140,
+          "score": 0.009900990099009901,
+          "vec_rank": 41
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 141,
+          "score": 0.00980392156862745,
+          "vec_rank": 42
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 142,
+          "score": 0.009708737864077669,
+          "vec_rank": 43
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 143,
+          "score": 0.009615384615384616,
+          "vec_rank": 44
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 144,
+          "score": 0.009523809523809525,
+          "vec_rank": 45
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 145,
+          "score": 0.009433962264150943,
+          "vec_rank": 46
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 146,
+          "score": 0.009345794392523364,
+          "vec_rank": 47
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 147,
+          "score": 0.009259259259259259,
+          "vec_rank": 48
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 148,
+          "score": 0.009174311926605505,
+          "vec_rank": 49
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 149,
+          "score": 0.00909090909090909,
+          "vec_rank": 50
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 150,
+          "score": 0.009009009009009009,
+          "vec_rank": 51
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 151,
+          "score": 0.008928571428571428,
+          "vec_rank": 52
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 152,
+          "score": 0.008849557522123894,
+          "vec_rank": 53
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 153,
+          "score": 0.008771929824561403,
+          "vec_rank": 54
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 154,
+          "score": 0.008695652173913044,
+          "vec_rank": 55
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 155,
+          "score": 0.008620689655172414,
+          "vec_rank": 56
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 156,
+          "score": 0.008547008547008548,
+          "vec_rank": 57
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 157,
+          "score": 0.00847457627118644,
+          "vec_rank": 58
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 158,
+          "score": 0.008403361344537815,
+          "vec_rank": 59
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 159,
+          "score": 0.008333333333333333,
+          "vec_rank": 60
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": [
+        {
+          "recipe_id": 100,
+          "score": 1.0
+        },
+        {
+          "recipe_id": 101,
+          "score": 0.99
+        },
+        {
+          "recipe_id": 102,
+          "score": 0.98
+        },
+        {
+          "recipe_id": 103,
+          "score": 0.97
+        },
+        {
+          "recipe_id": 104,
+          "score": 0.96
+        },
+        {
+          "recipe_id": 105,
+          "score": 0.95
+        },
+        {
+          "recipe_id": 106,
+          "score": 0.94
+        },
+        {
+          "recipe_id": 107,
+          "score": 0.9299999999999999
+        },
+        {
+          "recipe_id": 108,
+          "score": 0.92
+        },
+        {
+          "recipe_id": 109,
+          "score": 0.91
+        }
+      ],
+      "rerank_truncated": 0,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "parse",
+        "rerank",
+        "search",
+        "total"
+      ],
+      "variant": "v1_no_filter"
+    }
+  },
+  "v1_no_fts_ok": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 100,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 101,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 102,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 103,
+          "score": 0.015625,
+          "vec_rank": 4
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 104,
+          "score": 0.015384615384615385,
+          "vec_rank": 5
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 105,
+          "score": 0.015151515151515152,
+          "vec_rank": 6
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 106,
+          "score": 0.014925373134328358,
+          "vec_rank": 7
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 107,
+          "score": 0.014705882352941176,
+          "vec_rank": 8
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 108,
+          "score": 0.014492753623188406,
+          "vec_rank": 9
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 109,
+          "score": 0.014285714285714285,
+          "vec_rank": 10
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 110,
+          "score": 0.014084507042253521,
+          "vec_rank": 11
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 111,
+          "score": 0.013888888888888888,
+          "vec_rank": 12
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 112,
+          "score": 0.0136986301369863,
+          "vec_rank": 13
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 113,
+          "score": 0.013513513513513514,
+          "vec_rank": 14
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 114,
+          "score": 0.013333333333333334,
+          "vec_rank": 15
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 115,
+          "score": 0.013157894736842105,
+          "vec_rank": 16
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 116,
+          "score": 0.012987012987012988,
+          "vec_rank": 17
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 117,
+          "score": 0.01282051282051282,
+          "vec_rank": 18
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 118,
+          "score": 0.012658227848101266,
+          "vec_rank": 19
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 119,
+          "score": 0.0125,
+          "vec_rank": 20
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 120,
+          "score": 0.012345679012345678,
+          "vec_rank": 21
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 121,
+          "score": 0.012195121951219513,
+          "vec_rank": 22
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 122,
+          "score": 0.012048192771084338,
+          "vec_rank": 23
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 123,
+          "score": 0.011904761904761904,
+          "vec_rank": 24
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 124,
+          "score": 0.011764705882352941,
+          "vec_rank": 25
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 125,
+          "score": 0.011627906976744186,
+          "vec_rank": 26
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 126,
+          "score": 0.011494252873563218,
+          "vec_rank": 27
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 127,
+          "score": 0.011363636363636364,
+          "vec_rank": 28
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 128,
+          "score": 0.011235955056179775,
+          "vec_rank": 29
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 129,
+          "score": 0.011111111111111112,
+          "vec_rank": 30
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 130,
+          "score": 0.01098901098901099,
+          "vec_rank": 31
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 131,
+          "score": 0.010869565217391304,
+          "vec_rank": 32
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 132,
+          "score": 0.010752688172043012,
+          "vec_rank": 33
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 133,
+          "score": 0.010638297872340425,
+          "vec_rank": 34
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 134,
+          "score": 0.010526315789473684,
+          "vec_rank": 35
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 135,
+          "score": 0.010416666666666666,
+          "vec_rank": 36
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 136,
+          "score": 0.010309278350515464,
+          "vec_rank": 37
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 137,
+          "score": 0.01020408163265306,
+          "vec_rank": 38
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 138,
+          "score": 0.010101010101010102,
+          "vec_rank": 39
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 139,
+          "score": 0.01,
+          "vec_rank": 40
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 140,
+          "score": 0.009900990099009901,
+          "vec_rank": 41
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 141,
+          "score": 0.00980392156862745,
+          "vec_rank": 42
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 142,
+          "score": 0.009708737864077669,
+          "vec_rank": 43
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 143,
+          "score": 0.009615384615384616,
+          "vec_rank": 44
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 144,
+          "score": 0.009523809523809525,
+          "vec_rank": 45
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 145,
+          "score": 0.009433962264150943,
+          "vec_rank": 46
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 146,
+          "score": 0.009345794392523364,
+          "vec_rank": 47
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 147,
+          "score": 0.009259259259259259,
+          "vec_rank": 48
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 148,
+          "score": 0.009174311926605505,
+          "vec_rank": 49
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 149,
+          "score": 0.00909090909090909,
+          "vec_rank": 50
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 150,
+          "score": 0.009009009009009009,
+          "vec_rank": 51
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 151,
+          "score": 0.008928571428571428,
+          "vec_rank": 52
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 152,
+          "score": 0.008849557522123894,
+          "vec_rank": 53
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 153,
+          "score": 0.008771929824561403,
+          "vec_rank": 54
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 154,
+          "score": 0.008695652173913044,
+          "vec_rank": 55
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 155,
+          "score": 0.008620689655172414,
+          "vec_rank": 56
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 156,
+          "score": 0.008547008547008548,
+          "vec_rank": 57
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 157,
+          "score": 0.00847457627118644,
+          "vec_rank": 58
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 158,
+          "score": 0.008403361344537815,
+          "vec_rank": 59
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 159,
+          "score": 0.008333333333333333,
+          "vec_rank": 60
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": [
+        {
+          "recipe_id": 100,
+          "score": 1.0
+        },
+        {
+          "recipe_id": 101,
+          "score": 0.99
+        },
+        {
+          "recipe_id": 102,
+          "score": 0.98
+        },
+        {
+          "recipe_id": 103,
+          "score": 0.97
+        },
+        {
+          "recipe_id": 104,
+          "score": 0.96
+        },
+        {
+          "recipe_id": 105,
+          "score": 0.95
+        },
+        {
+          "recipe_id": 106,
+          "score": 0.94
+        },
+        {
+          "recipe_id": 107,
+          "score": 0.9299999999999999
+        },
+        {
+          "recipe_id": 108,
+          "score": 0.92
+        },
+        {
+          "recipe_id": 109,
+          "score": 0.91
+        }
+      ],
+      "rerank_truncated": 0,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "parse",
+        "rerank",
+        "search",
+        "total"
+      ],
+      "variant": "v1_no_fts"
+    }
+  },
+  "v1_no_rerank_ok": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 100,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 101,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 102,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 103,
+          "score": 0.015625,
+          "vec_rank": 4
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 104,
+          "score": 0.015384615384615385,
+          "vec_rank": 5
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 105,
+          "score": 0.015151515151515152,
+          "vec_rank": 6
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 106,
+          "score": 0.014925373134328358,
+          "vec_rank": 7
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 107,
+          "score": 0.014705882352941176,
+          "vec_rank": 8
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 108,
+          "score": 0.014492753623188406,
+          "vec_rank": 9
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 109,
+          "score": 0.014285714285714285,
+          "vec_rank": 10
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 110,
+          "score": 0.014084507042253521,
+          "vec_rank": 11
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 111,
+          "score": 0.013888888888888888,
+          "vec_rank": 12
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 112,
+          "score": 0.0136986301369863,
+          "vec_rank": 13
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 113,
+          "score": 0.013513513513513514,
+          "vec_rank": 14
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 114,
+          "score": 0.013333333333333334,
+          "vec_rank": 15
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 115,
+          "score": 0.013157894736842105,
+          "vec_rank": 16
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 116,
+          "score": 0.012987012987012988,
+          "vec_rank": 17
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 117,
+          "score": 0.01282051282051282,
+          "vec_rank": 18
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 118,
+          "score": 0.012658227848101266,
+          "vec_rank": 19
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 119,
+          "score": 0.0125,
+          "vec_rank": 20
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 120,
+          "score": 0.012345679012345678,
+          "vec_rank": 21
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 121,
+          "score": 0.012195121951219513,
+          "vec_rank": 22
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 122,
+          "score": 0.012048192771084338,
+          "vec_rank": 23
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 123,
+          "score": 0.011904761904761904,
+          "vec_rank": 24
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 124,
+          "score": 0.011764705882352941,
+          "vec_rank": 25
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 125,
+          "score": 0.011627906976744186,
+          "vec_rank": 26
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 126,
+          "score": 0.011494252873563218,
+          "vec_rank": 27
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 127,
+          "score": 0.011363636363636364,
+          "vec_rank": 28
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 128,
+          "score": 0.011235955056179775,
+          "vec_rank": 29
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 129,
+          "score": 0.011111111111111112,
+          "vec_rank": 30
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 130,
+          "score": 0.01098901098901099,
+          "vec_rank": 31
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 131,
+          "score": 0.010869565217391304,
+          "vec_rank": 32
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 132,
+          "score": 0.010752688172043012,
+          "vec_rank": 33
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 133,
+          "score": 0.010638297872340425,
+          "vec_rank": 34
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 134,
+          "score": 0.010526315789473684,
+          "vec_rank": 35
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 135,
+          "score": 0.010416666666666666,
+          "vec_rank": 36
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 136,
+          "score": 0.010309278350515464,
+          "vec_rank": 37
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 137,
+          "score": 0.01020408163265306,
+          "vec_rank": 38
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 138,
+          "score": 0.010101010101010102,
+          "vec_rank": 39
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 139,
+          "score": 0.01,
+          "vec_rank": 40
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 140,
+          "score": 0.009900990099009901,
+          "vec_rank": 41
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 141,
+          "score": 0.00980392156862745,
+          "vec_rank": 42
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 142,
+          "score": 0.009708737864077669,
+          "vec_rank": 43
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 143,
+          "score": 0.009615384615384616,
+          "vec_rank": 44
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 144,
+          "score": 0.009523809523809525,
+          "vec_rank": 45
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 145,
+          "score": 0.009433962264150943,
+          "vec_rank": 46
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 146,
+          "score": 0.009345794392523364,
+          "vec_rank": 47
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 147,
+          "score": 0.009259259259259259,
+          "vec_rank": 48
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 148,
+          "score": 0.009174311926605505,
+          "vec_rank": 49
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 149,
+          "score": 0.00909090909090909,
+          "vec_rank": 50
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 150,
+          "score": 0.009009009009009009,
+          "vec_rank": 51
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 151,
+          "score": 0.008928571428571428,
+          "vec_rank": 52
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 152,
+          "score": 0.008849557522123894,
+          "vec_rank": 53
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 153,
+          "score": 0.008771929824561403,
+          "vec_rank": 54
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 154,
+          "score": 0.008695652173913044,
+          "vec_rank": 55
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 155,
+          "score": 0.008620689655172414,
+          "vec_rank": 56
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 156,
+          "score": 0.008547008547008548,
+          "vec_rank": 57
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 157,
+          "score": 0.00847457627118644,
+          "vec_rank": 58
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 158,
+          "score": 0.008403361344537815,
+          "vec_rank": 59
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 159,
+          "score": 0.008333333333333333,
+          "vec_rank": 60
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "parse",
+        "search",
+        "total"
+      ],
+      "variant": "v1_no_rerank"
+    }
+  },
+  "v1_ok": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 100,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 101,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 102,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 103,
+          "score": 0.015625,
+          "vec_rank": 4
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 104,
+          "score": 0.015384615384615385,
+          "vec_rank": 5
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 105,
+          "score": 0.015151515151515152,
+          "vec_rank": 6
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 106,
+          "score": 0.014925373134328358,
+          "vec_rank": 7
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 107,
+          "score": 0.014705882352941176,
+          "vec_rank": 8
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 108,
+          "score": 0.014492753623188406,
+          "vec_rank": 9
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 109,
+          "score": 0.014285714285714285,
+          "vec_rank": 10
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 110,
+          "score": 0.014084507042253521,
+          "vec_rank": 11
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 111,
+          "score": 0.013888888888888888,
+          "vec_rank": 12
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 112,
+          "score": 0.0136986301369863,
+          "vec_rank": 13
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 113,
+          "score": 0.013513513513513514,
+          "vec_rank": 14
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 114,
+          "score": 0.013333333333333334,
+          "vec_rank": 15
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 115,
+          "score": 0.013157894736842105,
+          "vec_rank": 16
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 116,
+          "score": 0.012987012987012988,
+          "vec_rank": 17
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 117,
+          "score": 0.01282051282051282,
+          "vec_rank": 18
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 118,
+          "score": 0.012658227848101266,
+          "vec_rank": 19
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 119,
+          "score": 0.0125,
+          "vec_rank": 20
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 120,
+          "score": 0.012345679012345678,
+          "vec_rank": 21
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 121,
+          "score": 0.012195121951219513,
+          "vec_rank": 22
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 122,
+          "score": 0.012048192771084338,
+          "vec_rank": 23
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 123,
+          "score": 0.011904761904761904,
+          "vec_rank": 24
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 124,
+          "score": 0.011764705882352941,
+          "vec_rank": 25
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 125,
+          "score": 0.011627906976744186,
+          "vec_rank": 26
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 126,
+          "score": 0.011494252873563218,
+          "vec_rank": 27
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 127,
+          "score": 0.011363636363636364,
+          "vec_rank": 28
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 128,
+          "score": 0.011235955056179775,
+          "vec_rank": 29
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 129,
+          "score": 0.011111111111111112,
+          "vec_rank": 30
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 130,
+          "score": 0.01098901098901099,
+          "vec_rank": 31
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 131,
+          "score": 0.010869565217391304,
+          "vec_rank": 32
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 132,
+          "score": 0.010752688172043012,
+          "vec_rank": 33
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 133,
+          "score": 0.010638297872340425,
+          "vec_rank": 34
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 134,
+          "score": 0.010526315789473684,
+          "vec_rank": 35
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 135,
+          "score": 0.010416666666666666,
+          "vec_rank": 36
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 136,
+          "score": 0.010309278350515464,
+          "vec_rank": 37
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 137,
+          "score": 0.01020408163265306,
+          "vec_rank": 38
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 138,
+          "score": 0.010101010101010102,
+          "vec_rank": 39
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 139,
+          "score": 0.01,
+          "vec_rank": 40
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 140,
+          "score": 0.009900990099009901,
+          "vec_rank": 41
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 141,
+          "score": 0.00980392156862745,
+          "vec_rank": 42
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 142,
+          "score": 0.009708737864077669,
+          "vec_rank": 43
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 143,
+          "score": 0.009615384615384616,
+          "vec_rank": 44
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 144,
+          "score": 0.009523809523809525,
+          "vec_rank": 45
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 145,
+          "score": 0.009433962264150943,
+          "vec_rank": 46
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 146,
+          "score": 0.009345794392523364,
+          "vec_rank": 47
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 147,
+          "score": 0.009259259259259259,
+          "vec_rank": 48
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 148,
+          "score": 0.009174311926605505,
+          "vec_rank": 49
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 149,
+          "score": 0.00909090909090909,
+          "vec_rank": 50
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 150,
+          "score": 0.009009009009009009,
+          "vec_rank": 51
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 151,
+          "score": 0.008928571428571428,
+          "vec_rank": 52
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 152,
+          "score": 0.008849557522123894,
+          "vec_rank": 53
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 153,
+          "score": 0.008771929824561403,
+          "vec_rank": 54
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 154,
+          "score": 0.008695652173913044,
+          "vec_rank": 55
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 155,
+          "score": 0.008620689655172414,
+          "vec_rank": 56
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 156,
+          "score": 0.008547008547008548,
+          "vec_rank": 57
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 157,
+          "score": 0.00847457627118644,
+          "vec_rank": 58
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 158,
+          "score": 0.008403361344537815,
+          "vec_rank": 59
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 159,
+          "score": 0.008333333333333333,
+          "vec_rank": 60
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": [
+        {
+          "recipe_id": 100,
+          "score": 1.0
+        },
+        {
+          "recipe_id": 101,
+          "score": 0.99
+        },
+        {
+          "recipe_id": 102,
+          "score": 0.98
+        },
+        {
+          "recipe_id": 103,
+          "score": 0.97
+        },
+        {
+          "recipe_id": 104,
+          "score": 0.96
+        },
+        {
+          "recipe_id": 105,
+          "score": 0.95
+        },
+        {
+          "recipe_id": 106,
+          "score": 0.94
+        },
+        {
+          "recipe_id": 107,
+          "score": 0.9299999999999999
+        },
+        {
+          "recipe_id": 108,
+          "score": 0.92
+        },
+        {
+          "recipe_id": 109,
+          "score": 0.91
+        }
+      ],
+      "rerank_truncated": 0,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "parse",
+        "rerank",
+        "search",
+        "total"
+      ],
+      "variant": "v1"
+    }
+  },
+  "v1_oracle_ok": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 100,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 101,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 102,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 103,
+          "score": 0.015625,
+          "vec_rank": 4
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 104,
+          "score": 0.015384615384615385,
+          "vec_rank": 5
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 105,
+          "score": 0.015151515151515152,
+          "vec_rank": 6
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 106,
+          "score": 0.014925373134328358,
+          "vec_rank": 7
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 107,
+          "score": 0.014705882352941176,
+          "vec_rank": 8
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 108,
+          "score": 0.014492753623188406,
+          "vec_rank": 9
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 109,
+          "score": 0.014285714285714285,
+          "vec_rank": 10
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 110,
+          "score": 0.014084507042253521,
+          "vec_rank": 11
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 111,
+          "score": 0.013888888888888888,
+          "vec_rank": 12
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 112,
+          "score": 0.0136986301369863,
+          "vec_rank": 13
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 113,
+          "score": 0.013513513513513514,
+          "vec_rank": 14
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 114,
+          "score": 0.013333333333333334,
+          "vec_rank": 15
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 115,
+          "score": 0.013157894736842105,
+          "vec_rank": 16
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 116,
+          "score": 0.012987012987012988,
+          "vec_rank": 17
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 117,
+          "score": 0.01282051282051282,
+          "vec_rank": 18
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 118,
+          "score": 0.012658227848101266,
+          "vec_rank": 19
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 119,
+          "score": 0.0125,
+          "vec_rank": 20
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 120,
+          "score": 0.012345679012345678,
+          "vec_rank": 21
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 121,
+          "score": 0.012195121951219513,
+          "vec_rank": 22
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 122,
+          "score": 0.012048192771084338,
+          "vec_rank": 23
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 123,
+          "score": 0.011904761904761904,
+          "vec_rank": 24
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 124,
+          "score": 0.011764705882352941,
+          "vec_rank": 25
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 125,
+          "score": 0.011627906976744186,
+          "vec_rank": 26
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 126,
+          "score": 0.011494252873563218,
+          "vec_rank": 27
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 127,
+          "score": 0.011363636363636364,
+          "vec_rank": 28
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 128,
+          "score": 0.011235955056179775,
+          "vec_rank": 29
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 129,
+          "score": 0.011111111111111112,
+          "vec_rank": 30
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 130,
+          "score": 0.01098901098901099,
+          "vec_rank": 31
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 131,
+          "score": 0.010869565217391304,
+          "vec_rank": 32
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 132,
+          "score": 0.010752688172043012,
+          "vec_rank": 33
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 133,
+          "score": 0.010638297872340425,
+          "vec_rank": 34
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 134,
+          "score": 0.010526315789473684,
+          "vec_rank": 35
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 135,
+          "score": 0.010416666666666666,
+          "vec_rank": 36
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 136,
+          "score": 0.010309278350515464,
+          "vec_rank": 37
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 137,
+          "score": 0.01020408163265306,
+          "vec_rank": 38
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 138,
+          "score": 0.010101010101010102,
+          "vec_rank": 39
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 139,
+          "score": 0.01,
+          "vec_rank": 40
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 140,
+          "score": 0.009900990099009901,
+          "vec_rank": 41
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 141,
+          "score": 0.00980392156862745,
+          "vec_rank": 42
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 142,
+          "score": 0.009708737864077669,
+          "vec_rank": 43
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 143,
+          "score": 0.009615384615384616,
+          "vec_rank": 44
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 144,
+          "score": 0.009523809523809525,
+          "vec_rank": 45
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 145,
+          "score": 0.009433962264150943,
+          "vec_rank": 46
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 146,
+          "score": 0.009345794392523364,
+          "vec_rank": 47
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 147,
+          "score": 0.009259259259259259,
+          "vec_rank": 48
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 148,
+          "score": 0.009174311926605505,
+          "vec_rank": 49
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 149,
+          "score": 0.00909090909090909,
+          "vec_rank": 50
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 150,
+          "score": 0.009009009009009009,
+          "vec_rank": 51
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 151,
+          "score": 0.008928571428571428,
+          "vec_rank": 52
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 152,
+          "score": 0.008849557522123894,
+          "vec_rank": 53
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 153,
+          "score": 0.008771929824561403,
+          "vec_rank": 54
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 154,
+          "score": 0.008695652173913044,
+          "vec_rank": 55
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 155,
+          "score": 0.008620689655172414,
+          "vec_rank": 56
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 156,
+          "score": 0.008547008547008548,
+          "vec_rank": 57
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 157,
+          "score": 0.00847457627118644,
+          "vec_rank": 58
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 158,
+          "score": 0.008403361344537815,
+          "vec_rank": 59
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 159,
+          "score": 0.008333333333333333,
+          "vec_rank": 60
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": [
+        {
+          "recipe_id": 100,
+          "score": 1.0
+        },
+        {
+          "recipe_id": 101,
+          "score": 0.99
+        },
+        {
+          "recipe_id": 102,
+          "score": 0.98
+        },
+        {
+          "recipe_id": 103,
+          "score": 0.97
+        },
+        {
+          "recipe_id": 104,
+          "score": 0.96
+        },
+        {
+          "recipe_id": 105,
+          "score": 0.95
+        },
+        {
+          "recipe_id": 106,
+          "score": 0.94
+        },
+        {
+          "recipe_id": 107,
+          "score": 0.9299999999999999
+        },
+        {
+          "recipe_id": 108,
+          "score": 0.92
+        },
+        {
+          "recipe_id": 109,
+          "score": 0.91
+        }
+      ],
+      "rerank_truncated": 0,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "parse",
+        "rerank",
+        "search",
+        "total"
+      ],
+      "variant": "v1_oracle"
+    }
+  },
+  "v1_parser_error": {
+    "output": null,
+    "trace": {
+      "candidates": [],
+      "conflicts": [],
+      "error": "bad json",
+      "mapping": null,
+      "parse": null,
+      "ranking_inputs": null,
+      "refusal": null,
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "total"
+      ],
+      "variant": "v1"
+    }
+  },
+  "v1_rerank_failure": {
+    "output": null,
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 100,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 101,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 102,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 103,
+          "score": 0.015625,
+          "vec_rank": 4
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 104,
+          "score": 0.015384615384615385,
+          "vec_rank": 5
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 105,
+          "score": 0.015151515151515152,
+          "vec_rank": 6
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 106,
+          "score": 0.014925373134328358,
+          "vec_rank": 7
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 107,
+          "score": 0.014705882352941176,
+          "vec_rank": 8
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 108,
+          "score": 0.014492753623188406,
+          "vec_rank": 9
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 109,
+          "score": 0.014285714285714285,
+          "vec_rank": 10
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 110,
+          "score": 0.014084507042253521,
+          "vec_rank": 11
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 111,
+          "score": 0.013888888888888888,
+          "vec_rank": 12
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 112,
+          "score": 0.0136986301369863,
+          "vec_rank": 13
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 113,
+          "score": 0.013513513513513514,
+          "vec_rank": 14
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 114,
+          "score": 0.013333333333333334,
+          "vec_rank": 15
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 115,
+          "score": 0.013157894736842105,
+          "vec_rank": 16
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 116,
+          "score": 0.012987012987012988,
+          "vec_rank": 17
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 117,
+          "score": 0.01282051282051282,
+          "vec_rank": 18
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 118,
+          "score": 0.012658227848101266,
+          "vec_rank": 19
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 119,
+          "score": 0.0125,
+          "vec_rank": 20
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 120,
+          "score": 0.012345679012345678,
+          "vec_rank": 21
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 121,
+          "score": 0.012195121951219513,
+          "vec_rank": 22
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 122,
+          "score": 0.012048192771084338,
+          "vec_rank": 23
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 123,
+          "score": 0.011904761904761904,
+          "vec_rank": 24
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 124,
+          "score": 0.011764705882352941,
+          "vec_rank": 25
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 125,
+          "score": 0.011627906976744186,
+          "vec_rank": 26
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 126,
+          "score": 0.011494252873563218,
+          "vec_rank": 27
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 127,
+          "score": 0.011363636363636364,
+          "vec_rank": 28
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 128,
+          "score": 0.011235955056179775,
+          "vec_rank": 29
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 129,
+          "score": 0.011111111111111112,
+          "vec_rank": 30
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 130,
+          "score": 0.01098901098901099,
+          "vec_rank": 31
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 131,
+          "score": 0.010869565217391304,
+          "vec_rank": 32
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 132,
+          "score": 0.010752688172043012,
+          "vec_rank": 33
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 133,
+          "score": 0.010638297872340425,
+          "vec_rank": 34
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 134,
+          "score": 0.010526315789473684,
+          "vec_rank": 35
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 135,
+          "score": 0.010416666666666666,
+          "vec_rank": 36
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 136,
+          "score": 0.010309278350515464,
+          "vec_rank": 37
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 137,
+          "score": 0.01020408163265306,
+          "vec_rank": 38
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 138,
+          "score": 0.010101010101010102,
+          "vec_rank": 39
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 139,
+          "score": 0.01,
+          "vec_rank": 40
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 140,
+          "score": 0.009900990099009901,
+          "vec_rank": 41
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 141,
+          "score": 0.00980392156862745,
+          "vec_rank": 42
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 142,
+          "score": 0.009708737864077669,
+          "vec_rank": 43
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 143,
+          "score": 0.009615384615384616,
+          "vec_rank": 44
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 144,
+          "score": 0.009523809523809525,
+          "vec_rank": 45
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 145,
+          "score": 0.009433962264150943,
+          "vec_rank": 46
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 146,
+          "score": 0.009345794392523364,
+          "vec_rank": 47
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 147,
+          "score": 0.009259259259259259,
+          "vec_rank": 48
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 148,
+          "score": 0.009174311926605505,
+          "vec_rank": 49
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 149,
+          "score": 0.00909090909090909,
+          "vec_rank": 50
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 150,
+          "score": 0.009009009009009009,
+          "vec_rank": 51
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 151,
+          "score": 0.008928571428571428,
+          "vec_rank": 52
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 152,
+          "score": 0.008849557522123894,
+          "vec_rank": 53
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 153,
+          "score": 0.008771929824561403,
+          "vec_rank": 54
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 154,
+          "score": 0.008695652173913044,
+          "vec_rank": 55
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 155,
+          "score": 0.008620689655172414,
+          "vec_rank": 56
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 156,
+          "score": 0.008547008547008548,
+          "vec_rank": 57
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 157,
+          "score": 0.00847457627118644,
+          "vec_rank": 58
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 158,
+          "score": 0.008403361344537815,
+          "vec_rank": 59
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 159,
+          "score": 0.008333333333333333,
+          "vec_rank": 60
+        }
+      ],
+      "conflicts": [],
+      "error": "rerank timed out",
+      "mapping": {
+        "exclude": {
+          "entries": [
+            "peanut"
+          ],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [
+          "peanuts"
+        ],
+        "keywords": [
+          "curry",
+          "peanuts"
+        ],
+        "require_ingredients": [],
+        "search_text": "vegan curry without peanuts",
+        "topic": "curry"
+      },
+      "ranking_inputs": {
+        "keywords": [
+          "curry"
+        ],
+        "keywords_query": "\"curry\"",
+        "removed": [
+          "vegan",
+          "peanuts",
+          "peanuts"
+        ],
+        "search_text": "curry"
+      },
+      "refusal": null,
+      "rerank": null,
+      "rerank_truncated": null,
+      "retried_calls": 0,
+      "timings_ms": [
+        "embed",
+        "parse",
+        "search",
+        "total"
+      ],
+      "variant": "v1"
+    }
+  },
+  "v1_reranker_missing": {
+    "message": "v1 needs a reranker, none is available",
+    "raised": "RerankerUnavailableError"
+  },
+  "v1_topic_fallback": {
+    "output": {
+      "answer": "Try these.",
+      "recipe_ids": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109
+      ],
+      "status": "ok"
+    },
+    "trace": {
+      "candidates": [
+        {
+          "fts_rank": null,
+          "recipe_id": 100,
+          "score": 0.01639344262295082,
+          "vec_rank": 1
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 101,
+          "score": 0.016129032258064516,
+          "vec_rank": 2
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 102,
+          "score": 0.015873015873015872,
+          "vec_rank": 3
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 103,
+          "score": 0.015625,
+          "vec_rank": 4
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 104,
+          "score": 0.015384615384615385,
+          "vec_rank": 5
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 105,
+          "score": 0.015151515151515152,
+          "vec_rank": 6
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 106,
+          "score": 0.014925373134328358,
+          "vec_rank": 7
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 107,
+          "score": 0.014705882352941176,
+          "vec_rank": 8
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 108,
+          "score": 0.014492753623188406,
+          "vec_rank": 9
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 109,
+          "score": 0.014285714285714285,
+          "vec_rank": 10
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 110,
+          "score": 0.014084507042253521,
+          "vec_rank": 11
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 111,
+          "score": 0.013888888888888888,
+          "vec_rank": 12
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 112,
+          "score": 0.0136986301369863,
+          "vec_rank": 13
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 113,
+          "score": 0.013513513513513514,
+          "vec_rank": 14
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 114,
+          "score": 0.013333333333333334,
+          "vec_rank": 15
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 115,
+          "score": 0.013157894736842105,
+          "vec_rank": 16
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 116,
+          "score": 0.012987012987012988,
+          "vec_rank": 17
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 117,
+          "score": 0.01282051282051282,
+          "vec_rank": 18
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 118,
+          "score": 0.012658227848101266,
+          "vec_rank": 19
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 119,
+          "score": 0.0125,
+          "vec_rank": 20
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 120,
+          "score": 0.012345679012345678,
+          "vec_rank": 21
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 121,
+          "score": 0.012195121951219513,
+          "vec_rank": 22
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 122,
+          "score": 0.012048192771084338,
+          "vec_rank": 23
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 123,
+          "score": 0.011904761904761904,
+          "vec_rank": 24
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 124,
+          "score": 0.011764705882352941,
+          "vec_rank": 25
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 125,
+          "score": 0.011627906976744186,
+          "vec_rank": 26
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 126,
+          "score": 0.011494252873563218,
+          "vec_rank": 27
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 127,
+          "score": 0.011363636363636364,
+          "vec_rank": 28
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 128,
+          "score": 0.011235955056179775,
+          "vec_rank": 29
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 129,
+          "score": 0.011111111111111112,
+          "vec_rank": 30
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 130,
+          "score": 0.01098901098901099,
+          "vec_rank": 31
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 131,
+          "score": 0.010869565217391304,
+          "vec_rank": 32
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 132,
+          "score": 0.010752688172043012,
+          "vec_rank": 33
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 133,
+          "score": 0.010638297872340425,
+          "vec_rank": 34
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 134,
+          "score": 0.010526315789473684,
+          "vec_rank": 35
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 135,
+          "score": 0.010416666666666666,
+          "vec_rank": 36
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 136,
+          "score": 0.010309278350515464,
+          "vec_rank": 37
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 137,
+          "score": 0.01020408163265306,
+          "vec_rank": 38
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 138,
+          "score": 0.010101010101010102,
+          "vec_rank": 39
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 139,
+          "score": 0.01,
+          "vec_rank": 40
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 140,
+          "score": 0.009900990099009901,
+          "vec_rank": 41
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 141,
+          "score": 0.00980392156862745,
+          "vec_rank": 42
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 142,
+          "score": 0.009708737864077669,
+          "vec_rank": 43
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 143,
+          "score": 0.009615384615384616,
+          "vec_rank": 44
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 144,
+          "score": 0.009523809523809525,
+          "vec_rank": 45
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 145,
+          "score": 0.009433962264150943,
+          "vec_rank": 46
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 146,
+          "score": 0.009345794392523364,
+          "vec_rank": 47
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 147,
+          "score": 0.009259259259259259,
+          "vec_rank": 48
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 148,
+          "score": 0.009174311926605505,
+          "vec_rank": 49
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 149,
+          "score": 0.00909090909090909,
+          "vec_rank": 50
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 150,
+          "score": 0.009009009009009009,
+          "vec_rank": 51
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 151,
+          "score": 0.008928571428571428,
+          "vec_rank": 52
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 152,
+          "score": 0.008849557522123894,
+          "vec_rank": 53
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 153,
+          "score": 0.008771929824561403,
+          "vec_rank": 54
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 154,
+          "score": 0.008695652173913044,
+          "vec_rank": 55
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 155,
+          "score": 0.008620689655172414,
+          "vec_rank": 56
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 156,
+          "score": 0.008547008547008548,
+          "vec_rank": 57
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 157,
+          "score": 0.00847457627118644,
+          "vec_rank": 58
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 158,
+          "score": 0.008403361344537815,
+          "vec_rank": 59
+        },
+        {
+          "fts_rank": null,
+          "recipe_id": 159,
+          "score": 0.008333333333333333,
+          "vec_rank": 60
+        }
+      ],
+      "conflicts": [],
+      "error": null,
+      "mapping": {
+        "exclude": {
+          "entries": [],
+          "unmapped": []
+        },
+        "require": {
+          "entries": [],
+          "unmapped": []
+        }
+      },
+      "parse": {
+        "diets": [
+          "vegan"
+        ],
+        "exclude_ingredients": [],
+        "keywords": [],
+        "require_ingredients": [],
+        "search_text": "vegan",
+        "topic": "soup"
+      },
+      "ranking_inputs": {
+        "keywords": [],
+        "keywords_query": "",
+        "removed": [
+          "vegan"
+        ],
+        "search_text": "soup"
+      },
+      "refusal": null,
+      "rerank": [
+        {
+          "recipe_id": 100,
+          "score": 1.0
+        },
+        {
+          "recipe_id": 101,
+          "score": 0.99
+        },
+        {
+          "recipe_id": 102,
+          "score": 0.98
+        },
+        {
+          "recipe_id": 103,
+          "score": 0.97
+        },
+        {
+          "recipe_id": 104,
+          "score": 0.96
+        },
+        {
+          "recipe_id": 105,
+          "score": 0.95
+        },
+        {
+          "recipe_id": 106,
+          "score": 0.94
+        },
+        {
+          "recipe_id": 107,
+          "score": 0.9299999999999999
+        },
+        {
+          "recipe_id": 108,
+          "score": 0.92
+        },
+        {
+          "recipe_id": 109,
+          "score": 0.91
+        }
+      ],
+      "rerank_truncated": 0,
+      "retried_calls": 0,
+      "timings_ms": [
+        "answer",
+        "embed",
+        "parse",
+        "rerank",
+        "search",
+        "total"
+      ],
+      "variant": "v1"
+    }
+  }
+}

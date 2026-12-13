@@ -1,5 +1,7 @@
 """Exception hierarchy: entry points catch `RecipesRagError` and let anything else surface as a bug."""
 
+from typing import Literal
+
 
 class RecipesRagError(Exception):
     """Base class for expected, user-facing failures."""
@@ -82,8 +84,20 @@ class RerankerError(RecipesRagError):
     """A rerank call failed after the allowed retries."""
 
 
+RerankerUnavailableReason = Literal[
+    "not_cached", "revision_mismatch", "no_device", "not_installed", "load_failed"
+]
+
+
 class RerankerUnavailableError(RerankerError):
-    """The reranker cannot be used: it is not configured, not ready, or it failed or timed out."""
+    """The reranker cannot be used: it is not configured, not ready, or it failed or timed out.
+
+    `reason` (when known) says which: `not_cached`, `revision_mismatch`, `no_device`, `not_installed`
+    or `load_failed`; callers branch on it instead of reading the message."""
+
+    def __init__(self, message: str, *, reason: RerankerUnavailableReason | None = None) -> None:
+        super().__init__(message)
+        self.reason: RerankerUnavailableReason | None = reason
 
 
 class VariantConfigError(RecipesRagError):
@@ -96,3 +110,7 @@ class PreflightError(RecipesRagError):
 
 class CredentialsExpiredError(RecipesRagError):
     """The AWS login expired during a run; the run stops cleanly and can be resumed (FR-023a)."""
+
+
+class EmptyRankingTextError(RecipesRagError):
+    """The ranking text is empty once hard constraints are stripped: a dish description is needed."""
