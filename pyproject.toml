@@ -87,6 +87,10 @@ ignore = [
     "SIM905",  # "a b c".split() reads better than a long list literal
 ]
 
+[tool.ruff.lint.isort]
+# A test written before its module exists still sorts the import as first-party.
+known-first-party = ["recipes_rag"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["T20"]
 
