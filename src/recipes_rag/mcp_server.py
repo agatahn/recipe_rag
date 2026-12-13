@@ -77,9 +77,15 @@ def _not_blank(text: str) -> str:
     return text.strip()
 
 
+def _item_not_blank(text: str) -> str:
+    if not text.strip():
+        raise ValueError("must not be blank: give a non-empty value or drop the item")
+    return text.strip()
+
+
 RankingText = Annotated[str, Field(max_length=MAX_RANKING_TEXT), AfterValidator(_not_blank)]
-Keyword = Annotated[str, Field(min_length=1, max_length=MAX_KEYWORD_CHARS)]
-Ingredient = Annotated[str, Field(min_length=1, max_length=MAX_INGREDIENT_CHARS)]
+Keyword = Annotated[str, Field(max_length=MAX_KEYWORD_CHARS), AfterValidator(_item_not_blank)]
+Ingredient = Annotated[str, Field(max_length=MAX_INGREDIENT_CHARS), AfterValidator(_item_not_blank)]
 
 
 class RecipeSummary(BaseModel):
@@ -225,7 +231,9 @@ class _LazyReranker:
         self._resources = resources
 
     def rerank(self, *args: Any, **kwargs: Any) -> Any:
-        return self._resources.reranker().rerank(*args, **kwargs)
+        reranker = self._resources.reranker()
+        with self._resources.rerank_lock:
+            return reranker.rerank(*args, **kwargs)
 
 
 class Resources:
@@ -241,6 +249,9 @@ class Resources:
         self._encoder_lock = threading.Lock()
         self._reranker_lock = threading.Lock()
         self._static_lock = threading.Lock()
+        # One GPU model: parallel tool calls (worker threads) must not rerank at the same time.
+        # Separate from the build lock, so get_recipe and builds never wait on a running rerank.
+        self.rerank_lock = threading.Lock()
         self._search: SearchBackend | None = None
         self._encoder: QueryEncoder | None = None
         self._reranker: Reranker | None = None

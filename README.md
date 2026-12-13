@@ -347,8 +347,10 @@ claude mcp add --transport stdio --scope local recipes -- uv run --directory <ab
 **Limits.** Diet tags and the filters come from ingredient lines only, so a diet tag means that no
 line was detected that violates the diet; it is not a guarantee. Ingredient phrases that the
 dictionary does not know, or phrases with alternatives ("butter or margarine"), are searched but not
-filtered; every response lists them under `not_enforced`. A search takes about one second on a
-laptop GPU after the first call, which loads the reranker.
+filtered; every response lists them under `not_enforced`. The first call loads the reranker and
+takes about half a minute; after that, in a run of `recipes-eval mcp-latency` over the 10 dev
+queries on a laptop GPU (RTX 3060 Laptop), 95% of searches finished within one second and the
+slowest took about two.
 
 **Example.** Asked "Plan vegan breakfasts for 5 days: 2 sweet and 3 savoury. Use the recipes
 tools.", Claude Code made three vegan searches (the third left out the ten recipes its savoury search had
